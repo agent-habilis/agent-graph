@@ -4,8 +4,8 @@ A node offer is a gossip task. The brief holds the steps for the peer. Hold
 `<id>` (the mermaid id) and `<node>` (the node folder name) from `agent-graph
 graph nodes`: each line is
 `id<TAB><graph>/<node><TAB>lead|-<TAB>count<TAB>model`. Write `yes` for `Lead:`
-in the brief if the third column is `lead`, else `no`. Hold your own nickname as
-`$INVITER`.
+in the brief if the third column is `lead`, else `no`. The count is a number,
+or `*` for any number of peers. Hold your own nickname as `$INVITER`.
 
 Hold the graph name as `$SOURCE`. If `agent-graph graph hash
 "$GRAPH"` prints `$HASH`, `$SOURCE` is `$GRAPH`. Else `$SOURCE` is

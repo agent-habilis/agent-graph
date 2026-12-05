@@ -481,3 +481,163 @@ fn the_session_check_looks_for_an_empty_sessions_list() {
         "{text}"
     );
 }
+
+#[test]
+fn graph_up_does_not_offer_a_node_to_a_peer_that_joins_later() {
+    let tmp = TempDir::new().unwrap();
+    let text = rendered_skill(tmp.path(), "graph-up").replace('\n', " ");
+
+    assert!(!text.contains("just joined"), "{text}");
+    assert!(!text.contains("graph · waiting"), "{text}");
+    assert!(
+        text.contains("A peer that joins later is never offered any node"),
+        "{text}"
+    );
+    assert!(text.contains("graph · short · $INSTANCE"), "{text}");
+    let fixed = text.find("### Fixed-count nodes first").unwrap();
+    let any = text.find("### `*` nodes").unwrap();
+    assert!(fixed < any, "fixed-count nodes are offered first");
+}
+
+#[test]
+fn graph_up_reports_each_short_node_even_with_spare_candidates() {
+    let tmp = TempDir::new().unwrap();
+    let text = rendered_skill(tmp.path(), "graph-up").replace('\n', " ");
+
+    assert!(
+        text.contains(
+            "When no offer is open, and there is no more offer to send, print one line \
+             for each short node, also when candidates are left"
+        ),
+        "{text}"
+    );
+    assert!(
+        !text.contains("no candidate is left, a node can be short"),
+        "{text}"
+    );
+}
+
+#[test]
+fn graph_up_sends_no_new_offer_without_its_candidates() {
+    let tmp = TempDir::new().unwrap();
+    // The paragraph is in a list item, so its lines have an indent.
+    let text = rendered_skill(tmp.path(), "graph-up");
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+
+    assert!(
+        text.contains("If you no longer hold `$CANDIDATES` or `$ASKED`"),
+        "{text}"
+    );
+    assert!(text.contains("send no new offer"), "{text}");
+    assert!(
+        text.contains("Never read the roster again for candidates in the middle of a run"),
+        "{text}"
+    );
+}
+
+/// The rendered skill with each run of white space as one space.
+fn flat_skill(dir: &Path, skill: &str) -> String {
+    rendered_skill(dir, skill)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+#[test]
+fn graph_up_detects_a_resume_before_it_holds_the_candidates() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    let resume = text.find("this is a resume").unwrap();
+    let snapshot = text.find("agent-gossip peers --gossip").unwrap();
+    assert!(resume < snapshot, "the resume check comes first");
+    assert!(
+        text.contains("A resume reads no roster for candidates, and sends no new offer"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Only if the user explicitly asks for new offers"),
+        "{text}"
+    );
+}
+
+#[test]
+fn graph_up_offers_star_nodes_only_after_the_fixed_offers_close() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    assert!(
+        text.contains("only when no offer for a fixed-count node is open"),
+        "{text}"
+    );
+    assert!(
+        text.contains("An open offer does not fill a place here"),
+        "{text}"
+    );
+}
+
+#[test]
+fn graph_up_says_what_wanted_is_for_a_request_for_all() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    assert!(
+        text.contains("for all, the number of candidates that were offered the node"),
+        "{text}"
+    );
+}
+
+#[test]
+fn graph_up_offers_places_to_candidates_and_not_to_any_free_peer() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    assert!(!text.contains("one free peer"), "{text}");
+    assert!(
+        text.contains("offers each open place to one candidate"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_failed_offer_follows_the_rules_of_each_skill() {
+    let tmp = TempDir::new().unwrap();
+    for skill in ["graph-up", "graph-node-invite"] {
+        let text = flat_skill(tmp.path(), skill);
+
+        assert!(!text.contains("the place is open again"), "{skill}");
+        let shared = text
+            .find("the offer is over. Follow the rules for a failed offer below")
+            .unwrap_or_else(|| panic!("{skill}: no shared rule"));
+        let own = text.find("After a `failed` or `task_timeout`").unwrap();
+        assert!(shared < own, "{skill}: the own rules follow");
+    }
+}
+
+#[test]
+fn graph_up_does_not_offer_to_a_nickname_that_two_candidates_share() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    assert!(
+        text.contains(
+            "If two candidates share a named nickname, print `graph · <peer> is not unique`"
+        ),
+        "{text}"
+    );
+}
+
+#[test]
+fn graph_node_invite_runs_only_when_the_user_asks() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-node-invite");
+
+    assert!(
+        text.contains("Run this skill only when the user asks for it"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Never run it because a peer joined the gossip"),
+        "{text}"
+    );
+}
