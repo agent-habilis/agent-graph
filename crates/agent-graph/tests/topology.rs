@@ -888,3 +888,181 @@ fn graph_topology_warns_with_the_load_error_of_a_node_that_is_not_valid() {
         "warning: worker · not valid: count is `two`, must be a whole number of 1 or more, or `\"*\"`\n"
     );
 }
+
+/// The entry `entry` with the title `title`, given at `renamed_at`.
+fn titled(entry: &str, title: &str, renamed_at: u64) -> String {
+    let body = entry.strip_suffix('}').unwrap();
+    format!(r#"{body},"title":"{title}","renamed_at":{renamed_at}}}"#)
+}
+
+#[test]
+fn graph_topology_shows_the_title_and_names_the_peers_without_it() {
+    let graph = graph();
+    let meta = meta_of(
+        &graph,
+        &[
+            &titled(ANN, "billing", 20),
+            &titled(BOB, "older", 10),
+            CY,
+            DEE,
+        ],
+    );
+
+    let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    let short = &graph.hash[..6];
+    assert!(
+        stdout(&out).contains(&format!(
+            "subgraph \"billing · squad@main · 3 peers · {short}\""
+        )),
+        "{}",
+        stdout(&out)
+    );
+    let err = stderr(&out);
+    for nick in ["bob", "cy"] {
+        assert!(
+            err.contains(&format!(
+                "warning: billing · {nick} · does not show the title\n"
+            )),
+            "{err}"
+        );
+    }
+    assert!(!err.contains("ann · does not show"), "{err}");
+}
+
+#[test]
+fn graph_topology_takes_the_last_title_and_then_the_smaller_one() {
+    let graph = graph();
+    let meta = meta_of(
+        &graph,
+        &[&titled(ANN, "zulu", 20), &titled(BOB, "alpha", 20), CY],
+    );
+
+    let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+
+    assert!(
+        stdout(&out).contains("subgraph \"alpha · squad@main"),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn graph_topology_accepts_the_title_as_the_name() {
+    let graph = graph();
+    let meta = meta_of(&graph, &[&titled(ANN, "billing", 20), BOB]);
+
+    for name in ["billing", "squad@main"] {
+        let out = topology(&graph, &meta, ROSTER, &["--me", DEE_KEY, "--name", name]);
+
+        assert!(out.status.success(), "{name}: {}", stderr(&out));
+        assert!(stdout(&out).contains("lead · ann"), "{name}");
+    }
+}
+
+#[test]
+fn graph_topology_takes_an_instance_before_a_title() {
+    let graph = graph();
+    let other = r#""ee05":{"nickname":"eve","instance":"billing","graph":"squad","hash":"HASH","node":"lead"}"#;
+    let meta = meta_of(&graph, &[&titled(ANN, "billing", 20), other]);
+
+    let out = topology(
+        &graph,
+        &meta,
+        ROSTER,
+        &["--me", DEE_KEY, "--name", "billing"],
+    );
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("lead · eve"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("lead · ann"), "{}", stdout(&out));
+}
+
+#[test]
+fn graph_topology_fails_for_a_title_of_two_graphs() {
+    let graph = graph();
+    let other =
+        r#""ee05":{"nickname":"eve","instance":"two","graph":"squad","hash":"HASH","node":"lead"}"#;
+    let meta = meta_of(
+        &graph,
+        &[&titled(ANN, "billing", 20), &titled(other, "billing", 30)],
+    );
+
+    let out = topology(
+        &graph,
+        &meta,
+        ROSTER,
+        &["--me", DEE_KEY, "--name", "billing"],
+    );
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(
+        stderr(&out)
+            .contains("`billing` is the title of 2 graphs: squad@main, two · give the instance"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn graph_topology_ignores_a_title_with_other_characters() {
+    let graph = graph();
+    let meta = meta_of(&graph, &[&titled(ANN, "a b", 20), BOB]);
+
+    let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+
+    assert!(
+        stdout(&out).contains("subgraph \"squad@main · 2 peers"),
+        "{}",
+        stdout(&out)
+    );
+    assert!(!stderr(&out).contains("does not show"), "{}", stderr(&out));
+}
+
+#[test]
+fn graph_topology_ignores_a_title_without_a_good_renamed_at() {
+    let graph = graph();
+    let body = ANN.strip_suffix('}').unwrap();
+    for renamed_at in [
+        "",
+        r#","renamed_at":null"#,
+        r#","renamed_at":"20""#,
+        r#","renamed_at":"1; rm -rf ~""#,
+        r#","renamed_at":-1"#,
+        r#","renamed_at":1.5"#,
+        r#","renamed_at":9999999999"#,
+        r#","renamed_at":18446744073709551615"#,
+    ] {
+        let entry = format!(r#"{body},"title":"billing"{renamed_at}}}"#);
+        let meta = meta_of(&graph, &[&entry, BOB]);
+
+        let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+
+        assert!(
+            stdout(&out).contains("subgraph \"squad@main · 2 peers"),
+            "{renamed_at}: {}",
+            stdout(&out)
+        );
+        assert!(!stderr(&out).contains("does not show"), "{renamed_at}");
+    }
+}
+
+#[test]
+fn graph_topology_takes_a_title_only_from_a_peer_of_the_graph() {
+    let graph = graph();
+    let no_node =
+        r#""ee05":{"nickname":"eve","instance":"squad@main","title":"stale","renamed_at":30}"#;
+    let other_hash = r#""ff06":{"nickname":"fay","instance":"squad@main","graph":"squad","hash":"0000","node":"worker","title":"older","renamed_at":40}"#;
+    let meta = meta_of(&graph, &[ANN, BOB, no_node, other_hash]);
+
+    let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+    let by_title = topology(&graph, &meta, ROSTER, &["--me", DEE_KEY, "--name", "stale"]);
+
+    assert!(
+        stdout(&out).contains("subgraph \"squad@main · "),
+        "{}",
+        stdout(&out)
+    );
+    assert_eq!(by_title.status.code(), Some(1));
+}

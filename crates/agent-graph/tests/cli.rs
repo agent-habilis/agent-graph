@@ -904,3 +904,127 @@ fn default_graphs_send_user_questions_to_the_leader() {
         }
     }
 }
+
+/// `graph node-up graph/worker --name <instance> --pid <pid>`.
+fn up_instance(root: &Path, instance: &str, pid: u32) {
+    let out = run(
+        root,
+        &[
+            "graph",
+            "node-up",
+            "graph/worker",
+            "--name",
+            instance,
+            "--pid",
+            &pid.to_string(),
+        ],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+fn node_rename(root: &Path, title: &str, pid: u32) -> Output {
+    let pid = pid.to_string();
+    run(
+        root,
+        &[
+            "graph",
+            "node-rename",
+            "--pid",
+            &pid,
+            &format!("--name={title}"),
+        ],
+    )
+}
+
+#[test]
+fn graph_node_rename_changes_the_shown_name_and_a_later_node_up_keeps_it() {
+    let (_tmp, root) = root();
+    graph_node(&root, "graph", "worker", &index("w", None, ""));
+    let path = PathBuf::from("/tmp/agent-graph/4000011.json");
+    let _ = fs::remove_file(&path);
+    up_instance(&root, "a1b2c3d", 4_000_011);
+
+    let out = node_rename(&root, "billing", 4_000_011);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(out.stdout.is_empty(), "it prints nothing");
+    let renamed = "{\"graph\":\"graph\",\"instance\":\"a1b2c3d\",\"name\":\"billing\",\"node\":\"worker\",\"pid\":4000011}\n";
+    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
+
+    assert!(node_rename(&root, "billing", 4_000_011).status.success());
+    up_instance(&root, "a1b2c3d", 4_000_011);
+    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
+
+    up_instance(&root, "other", 4_000_011);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\"graph\":\"graph\",\"name\":\"other\",\"node\":\"worker\",\"pid\":4000011}\n",
+        "another instance does not take the title"
+    );
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn graph_node_rename_without_a_state_file_fails_and_writes_nothing() {
+    let (_tmp, root) = root();
+    let path = PathBuf::from("/tmp/agent-graph/4000012.json");
+    let _ = fs::remove_file(&path);
+
+    let out = node_rename(&root, "billing", 4_000_012);
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("no state file"), "{}", stderr(&out));
+    assert!(!path.exists());
+}
+
+#[test]
+fn graph_node_rename_leaves_a_standalone_node_alone() {
+    let (_tmp, root) = root();
+    node(&root, "solo", &index("d", None, ""));
+    let path = PathBuf::from("/tmp/agent-graph/4000013.json");
+    assert!(
+        run(&root, &["node", "up", "solo", "--pid", "4000013"])
+            .status
+            .success()
+    );
+    let before = fs::read_to_string(&path).unwrap();
+
+    let out = node_rename(&root, "billing", 4_000_013);
+
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn graph_node_rename_rejects_a_name_with_other_characters() {
+    let (_tmp, root) = root();
+    graph_node(&root, "graph", "worker", &index("w", None, ""));
+    let path = PathBuf::from("/tmp/agent-graph/4000014.json");
+    up_instance(&root, "a1b2c3d", 4_000_014);
+    let before = fs::read_to_string(&path).unwrap();
+
+    for title in ["", "-x", ".x", "a b", "a'b", "a\"b", "a$(b)", "é"] {
+        let out = node_rename(&root, title, 4_000_014);
+
+        assert_eq!(out.status.code(), Some(1), "{title:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before, "{title:?}");
+    }
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn graph_node_rename_fails_for_a_state_file_that_does_not_parse() {
+    let (_tmp, root) = root();
+    let path = PathBuf::from("/tmp/agent-graph/4000015.json");
+    fs::create_dir_all("/tmp/agent-graph").unwrap();
+    for text in ["{", "[]", ""] {
+        fs::write(&path, text).unwrap();
+
+        let out = node_rename(&root, "billing", 4_000_015);
+
+        assert_eq!(out.status.code(), Some(1), "{text:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    fs::remove_file(&path).unwrap();
+}

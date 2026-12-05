@@ -26,7 +26,8 @@ If the command is not found, tell the user to run `cargo task install` in the
 ## Arguments
 
 `--name <name>`: optional. The instance name of the graph, for example
-`a3f9c1d`. With no argument, the command draws the graph of this agent.
+`a3f9c1d`, or its title from `/graph-rename`. With no argument, the command
+draws the graph of this agent.
 
 <!-- include path="../shared/gossip-session.md" -->
 

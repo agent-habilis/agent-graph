@@ -28,6 +28,16 @@ pub fn short() -> String {
     hex
 }
 
+/// Whether `title` can be the shown name of a running graph. It goes into JSON
+/// and into commands that other peers run, and it must never read as a flag.
+#[must_use]
+pub fn is_title(title: &str) -> bool {
+    title.starts_with(|first: char| first.is_ascii_alphanumeric())
+        && title
+            .chars()
+            .all(|char| char.is_ascii_alphanumeric() || "._@/-".contains(char))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +51,15 @@ mod tests {
             name.chars()
                 .all(|digit| matches!(digit, '0'..='9' | 'a'..='f'))
         );
+    }
+
+    #[test]
+    fn is_title_takes_the_name_characters_after_a_letter_or_a_digit() {
+        assert!(is_title("billing"));
+        assert!(is_title("1.a_b@c/d-e"));
+        for title in ["", "-x", ".x", "/x", "a b", "a'b", "é"] {
+            assert!(!is_title(title), "{title}");
+        }
     }
 
     #[test]

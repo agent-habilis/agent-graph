@@ -3,7 +3,7 @@ use std::{fs, io};
 
 use agent_graph_core::graph::Graph;
 use agent_graph_core::node::Node;
-use anyhow::Result;
+use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
 const DIR: &str = "/tmp/agent-graph";
@@ -24,12 +24,56 @@ pub(crate) fn write(
     state.insert("pid".into(), pid.into());
     if let Some(label) = label {
         state.insert("name".into(), label.into());
+        // A renamed graph keeps its title: `instance` holds the name that
+        // `node-up` gets, and `name` the title that the statusline shows.
+        if graph.is_some()
+            && let Ok(Some(old)) = read(pid)
+            && old.get("instance").and_then(Value::as_str) == Some(label)
+            && let Some(title) = old.get("name")
+        {
+            state.insert("name".into(), title.clone());
+            state.insert("instance".into(), label.into());
+        }
     }
     if let Some((name, graph)) = graph {
         let title = graph.title.as_deref().unwrap_or(name);
         insert(&mut state, "graph", title, graph.icon.as_deref());
     }
     insert(&mut state, "node", node.0, node.1.icon.as_deref());
+    store(pid, state)
+}
+
+/// Set the shown name of the graph in the state file of `pid`, and keep every
+/// other key. A missing file is an error, so that the caller can say that the
+/// statusline did not change.
+pub(crate) fn rename(pid: u32, title: &str) -> Result<()> {
+    let Some(mut state) = read(pid)? else {
+        bail!("no state file for pid {pid}");
+    };
+    if !state.contains_key("graph") {
+        bail!("pid {pid} has a standalone node, not a node of a graph");
+    }
+    if !state.contains_key("instance")
+        && let Some(name) = state.get("name").cloned()
+    {
+        state.insert("instance".into(), name);
+    }
+    state.insert("name".into(), title.into());
+    store(pid, state)
+}
+
+/// The state file of `pid`, or `None` when there is none.
+fn read(pid: u32) -> Result<Option<Map<String, Value>>> {
+    let path = PathBuf::from(DIR).join(format!("{pid}.json"));
+    let text = match fs::read_to_string(&path) {
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+        text => text.with_context(|| format!("read {}", path.display()))?,
+    };
+    let state = serde_json::from_str(&text).with_context(|| format!("parse {}", path.display()))?;
+    Ok(Some(state))
+}
+
+fn store(pid: u32, state: Map<String, Value>) -> Result<()> {
     let dir = PathBuf::from(DIR);
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{pid}.json"));
