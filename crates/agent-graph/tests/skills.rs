@@ -879,3 +879,23 @@ fn an_invitee_skips_the_title_steps_without_a_title() {
         "{brief}"
     );
 }
+
+#[test]
+fn a_new_renamed_at_that_no_receiver_accepts_stops_the_rename() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-rename");
+
+    let rule = "If the value is more than 86400 above a new `date +%s`, no value fits: \
+                every peer would reject it. Print this line, then stop, and change \
+                nothing: run no `meta merge` and no `node-rename`, and send no \
+                broadcast. Do not lower the value";
+    assert!(text.contains(rule), "{text}");
+    assert!(
+        text.contains("graph · too soon · $TITLE · the last rename is ahead of this clock"),
+        "{text}"
+    );
+    assert!(
+        text.find(rule).unwrap() < text.find("## Rename").unwrap(),
+        "the check comes before the first write"
+    );
+}

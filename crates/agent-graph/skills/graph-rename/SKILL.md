@@ -66,6 +66,18 @@ graph · usage · /graph-rename <new-name>
      `renamed_at`, hold that `renamed_at` plus 1. Use only a `renamed_at` that
      passed the check of the **Graph meta** section.
 
+     If the value is more than 86400 above a new `date +%s`, no value fits:
+     every peer would reject it. Print this line, then stop, and change
+     nothing: run no `meta merge` and no `node-rename`, and send no
+     broadcast. Do not lower the value, because that changes the order of the
+     renames:
+
+     ```text
+     graph · too soon · $TITLE · the last rename is ahead of this clock · try again in <seconds> s
+     ```
+
+     `<seconds>` is the value, minus 86400, minus that `date +%s`.
+
 ## Rename
 
 1. Write your own entry first, then your statusline:
