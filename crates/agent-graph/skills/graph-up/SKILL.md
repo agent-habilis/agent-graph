@@ -83,9 +83,10 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
      `$HASH` from your entry, not from the local graph, so that new offers
      carry the hash of the running graph. A resume reads no roster for
      candidates, and sends no new offer: drive the open offers per the
-     **Drive** section, then go to **Done**. Only if the user explicitly asks
-     for new offers, hold the candidates per step 5, then go to **Offer the open
-     places**.
+     **Drive** section, report each short node per the **Short nodes** section,
+     also when no offer is open, then go to **Done**. Only if the user
+     explicitly asks for new offers, hold the candidates per step 5, then go to
+     **Offer the open places**.
 
 4. If any live entry (key not in `absent`) other than yours has `instance`
    `$INSTANCE`, with any hash and with or without a `node`, print this line,
@@ -204,6 +205,8 @@ After a `failed` or `task_timeout`:
   ```text
   graph · declined · $INSTANCE · <id> <peer>
   ```
+
+## Short nodes
 
 A node is short if it is a fixed-count node with open places, or a `*` node with
 fewer peers than the number that the user asked for. When no offer is open, and

@@ -593,6 +593,25 @@ fn graph_up_detects_a_resume_before_it_holds_the_candidates() {
 }
 
 #[test]
+fn graph_up_reports_short_nodes_on_a_resume_before_done() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    assert!(
+        text.contains(
+            "drive the open offers per the **Drive** section, report each short node \
+             per the **Short nodes** section, also when no offer is open, then go to \
+             **Done**"
+        ),
+        "{text}"
+    );
+    let report = text.find("## Short nodes").expect("a Short nodes section");
+    let done = text.find("## Done").unwrap();
+    let line = text.find("graph · short · $INSTANCE").unwrap();
+    assert!(report < line && line < done, "{text}");
+}
+
+#[test]
 fn graph_up_offers_star_nodes_only_after_the_fixed_offers_close() {
     let tmp = TempDir::new().unwrap();
     let text = flat_skill(tmp.path(), "graph-up");
