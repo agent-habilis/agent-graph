@@ -64,7 +64,9 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
    between peers.
 
 2. Hold the instance name as `$INSTANCE`:
-   - `--name <name>` → `<name>`.
+   - `--name <name>` that is the `instance` of your own entry, or the title of
+     its graph → your `instance`. This is a resume.
+   - Else `--name <name>` → `<name>`.
    - Else a new short hash: `agent-graph name`.
 
    Check `$INSTANCE`, `$GRAPH`, and each node id per the **Graph meta**
@@ -88,7 +90,8 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
 
 4. If any live entry (key not in `absent`) other than yours has `instance`
    `$INSTANCE`, with any hash and with or without a `node`, print this line,
-   then stop:
+   then stop. Do the same for an entry of another instance with `title`
+   `$INSTANCE`:
 
    ```text
    graph · exists · $INSTANCE · use /graph-node-invite from a peer
@@ -122,7 +125,7 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
 2. Record your place in your meta entry:
 
    ```bash
-   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":"'"$INSTANCE"'","graph":"'"$GRAPH"'","hash":"'"$HASH"'","node":"<id>","joined_at":'"$(date +%s)"',"status":"busy"}'
+   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":"'"$INSTANCE"'","graph":"'"$GRAPH"'","hash":"'"$HASH"'","node":"<id>","title":null,"renamed_at":null,"joined_at":'"$(date +%s)"',"status":"busy"}'
    ```
 
    If the third column of your node in `$NODES` is `lead`, add
@@ -148,7 +151,7 @@ nicknames are equal, the smaller key keeps it. If that is the other peer:
 2. Remove your place:
 
    ```bash
-   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":null,"leader":null,"graph":null,"hash":null,"node":null,"joined_at":null,"verified":null,"status":"idle"}'
+   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":null,"leader":null,"graph":null,"hash":null,"node":null,"joined_at":null,"verified":null,"title":null,"renamed_at":null,"status":"idle"}'
    agent-graph graph node-down --pid "$PPID"
    ```
 

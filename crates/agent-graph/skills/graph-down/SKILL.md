@@ -19,7 +19,7 @@ joined the gossip. Obey them here too: keep the bell armed.
 ## Arguments
 
 `--name <name>`: optional. The instance name of the graph, for example
-`a3f9c1d`. With no argument, take down the graph of this agent.
+`a3f9c1d`, or its title. With no argument, take down the graph of this agent.
 
 <!-- include path="../shared/gossip-session.md" -->
 
@@ -29,7 +29,8 @@ joined the gossip. Obey them here too: keep the bell armed.
 
 Read the meta document. Hold `$INSTANCE`:
 
-- With `--name <name>`: `<name>`. Check it per the **Graph meta** section.
+- With `--name <name>`: check it, and take the instance that it means, per
+  the **Graph meta** section. If it means none, `$INSTANCE` is `<name>`.
 - Without it: the `instance` of your own entry. If your entry has no
   `instance`, print this line, then stop:
 
@@ -54,14 +55,14 @@ graph · no graph · $INSTANCE
 2. If `$PEERS` is not empty, tell them. One broadcast reaches each peer:
 
    ```bash
-   agent-gossip a2a broadcast --gossip "$GOSSIP" --nickname "$NICKNAME" --text "graph $INSTANCE is down · each peer of $INSTANCE: run /graph-leave. Without the /graph-leave skill, run agent-graph graph node-down --pid \"\$PPID\" if agent-graph is on your PATH, then clear your meta entry: agent-gossip meta merge --gossip \"\$GOSSIP\" --nickname \"\$NICKNAME\" --merge '{\"instance\":null,\"leader\":null,\"joined_at\":null,\"graph\":null,\"hash\":null,\"node\":null,\"invited_by\":null,\"verified\":null,\"status\":\"idle\"}'. Then stop acting as your node."
+   agent-gossip a2a broadcast --gossip "$GOSSIP" --nickname "$NICKNAME" --text "graph $INSTANCE is down · each peer of $INSTANCE: run /graph-leave. Without the /graph-leave skill, run agent-graph graph node-down --pid \"\$PPID\" if agent-graph is on your PATH, then clear your meta entry: agent-gossip meta merge --gossip \"\$GOSSIP\" --nickname \"\$NICKNAME\" --merge '{\"instance\":null,\"leader\":null,\"joined_at\":null,\"graph\":null,\"hash\":null,\"node\":null,\"invited_by\":null,\"verified\":null,\"title\":null,\"renamed_at\":null,\"status\":\"idle\"}'. Then stop acting as your node."
    ```
 
 3. If your own entry has `instance` `$INSTANCE`, leave your node:
 
    ```bash
    agent-graph graph node-down --pid "$PPID"
-   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":null,"leader":null,"graph":null,"hash":null,"node":null,"joined_at":null,"invited_by":null,"verified":null,"status":"idle"}'
+   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":null,"leader":null,"graph":null,"hash":null,"node":null,"joined_at":null,"invited_by":null,"verified":null,"title":null,"renamed_at":null,"status":"idle"}'
    ```
 
    Then stop acting as the node and as a peer of its graph. The boundaries

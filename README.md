@@ -94,6 +94,18 @@ The lead node must have `count` 1.
 Every peer of a graph needs a version of `agent-graph` that knows `"*"`.
 An older binary fails `graph lint` on a graph with such a node, and `graph node-up` on the node, so a peer with it declines the offer. Only its `graph nodes` and `graph topology` go on, and show count 1.
 
+## Renaming a running graph
+
+The instance name of a running graph is its identity, and it does not change.
+`/graph-rename <new-name>` gives the graph a title: the name that the statusline and `graph topology` show.
+It runs only when the user asks, and any peer of the graph can run it.
+It broadcasts the title, each peer applies it, and the skill reports who did not. Run it again to repair them.
+
+- A title has only `A-Z a-z 0-9 . _ @ / -`, starts with a letter or a digit, and is not the name or title of another graph in the gossip.
+- `--name` of `/graph-up`, `/graph-down`, and `graph topology` takes the instance name or the title. An instance name wins over a title. A title of two graphs is an error.
+- A peer with an `agent-graph` that has no `graph node-rename` takes the title, but its statusline keeps the old name.
+- A peer that joined before its skills knew `/graph-rename` may not follow the broadcast. It shows as `not yet`: its user can run `/graph-rename` there, or restart the graph.
+
 ## Traits
 
 A trait is like a method of a node: a markdown text that drives one routine, for example a QA run.
@@ -133,6 +145,7 @@ agent-graph graph init [<dir>]             # write the default graphs, nodes, an
 agent-graph graph node-up squad1/worker    # the body of the graph, then the body of the node
 agent-graph graph node-up squad1/worker --pid N  # also write /tmp/agent-graph/N.json for the statusline
 agent-graph graph node-down --pid N        # remove /tmp/agent-graph/N.json
+agent-graph graph node-rename --pid N --name T # set the shown name; fails with no state file
 agent-graph graph topology [--name N] --meta F --peers F --me KEY   # draw the running graph from gossip meta JSON; --mermaid for the source
 agent-graph node list                      # standalone nodes: name<TAB>description<TAB>tags<TAB>path
 agent-graph node list --tag '^go$'         # only nodes with a tag that matches the regex
@@ -184,13 +197,15 @@ In `index.md`, a line that contains only `@<path>` is replaced with the body of 
 {"name":"a3f9c1d","node":"worker","node_icon":"󱌢","pid":123}
 ```
 
+After `graph node-rename`, `name` is the title and `instance` holds the instance name. A later `graph node-up` with that instance name keeps the title.
+
 `pid` is the Claude Code process. A statusline script gets the same pid as its parent process.
 The `graph` key is the `title` of the graph, or its folder name when it has no title.
 A graph or node without an `icon` has no icon key.
 
 ## Skills
 
-The agent skills (`/graph-up --squad-template <graph> [--name <name>]`, `/graph-node-up --node-template <node> [--name <name>]`, `/graph-up`, `/graph-down`, `/graph-leave`, `/graph-node-invite`, `/graph-topology` for graphs; `/graph-node-up`, `/graph-node-down`, `/graph-node-list` for standalone nodes; `/graph-trait-run` for traits; and more) are in the binary.
+The agent skills (`/graph-up --squad-template <graph> [--name <name>]`, `/graph-node-up --node-template <node> [--name <name>]`, `/graph-up`, `/graph-down`, `/graph-leave`, `/graph-node-invite`, `/graph-rename`, `/graph-topology` for graphs; `/graph-node-up`, `/graph-node-down`, `/graph-node-list` for standalone nodes; `/graph-trait-run` for traits; and more) are in the binary.
 `agent-graph plug` writes them into each agent on this machine: Claude Code, pi, Codex, Cursor, and opencode.
 An agent that is not on the machine is skipped.
 Run `plug` again after each install of a new binary. It also removes the `template-*`, `role-*`, and `team-*` skills of a binary from before the rename back to graph and node.

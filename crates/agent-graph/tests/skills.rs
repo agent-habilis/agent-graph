@@ -73,6 +73,8 @@ fn node_offer_brief_runs_in_bash_and_gives_the_invitee_valid_meta_json() {
         .env("GRAPH", "squad1")
         .env("HASH", "abc123")
         .env("CONTEXT_HASH", "c0ffee")
+        .env("TITLE", "billing")
+        .env("RENAMED_AT", "1700000001")
         .output()
         .unwrap();
 
@@ -105,12 +107,27 @@ fn node_offer_brief_runs_in_bash_and_gives_the_invitee_valid_meta_json() {
     assert_eq!(entry["node"], "worker");
     assert_eq!(entry["invited_by"], "ann");
     assert_eq!(entry["joined_at"], 1_700_000_000);
-    assert!(text.contains("--to ann "), "{text}");
+    assert_clears_title(entry);
+    assert!(text.contains("--to 'ann' "), "{text}");
+    assert!(!text.contains("--to ann "), "an unquoted nickname: {text}");
     assert!(
         text.contains("\"$NICKNAME\""),
         "the invitee's own nickname stays a variable: {text}"
     );
     assert!(text.contains("Context hash: c0ffee."), "{text}");
+    assert!(
+        text.contains("Title: billing. Renamed at: 1700000001."),
+        "{text}"
+    );
+    assert!(
+        text.contains(r#"{\"title\":\"billing\",\"renamed_at\":1700000001}"#)
+            || text.contains(r#"{"title":"billing","renamed_at":1700000001}"#),
+        "{text}"
+    );
+    assert!(
+        text.contains("graph demo is now shown as"),
+        "the brief lets the invitee follow a rename: {text}"
+    );
     assert!(text.contains("send node abc123/worker"), "{text}");
     let unverified = text
         .split("--merge '")
@@ -124,6 +141,7 @@ fn node_offer_brief_runs_in_bash_and_gives_the_invitee_valid_meta_json() {
         serde_json::from_str(&unverified).unwrap_or_else(|error| panic!("{error}: {unverified}"));
     let unverified_entry = &unverified_json;
     assert_eq!(unverified_entry["verified"], false);
+    assert_clears_title(unverified_entry);
     assert_eq!(unverified_entry["instance"], "demo");
     assert_eq!(unverified_entry["node"], "worker");
     assert_eq!(unverified_entry["joined_at"], 1_700_000_000);
@@ -236,6 +254,17 @@ fn every_meta_clear_of_a_graph_entry_also_clears_leader() {
             clears,
             "{skill}: a clear leaves leader:true behind"
         );
+        // Join merges write the title fields as null too, so look at each
+        // clear on its own.
+        for clear in text.split(r#""instance":null"#).skip(1) {
+            let clear = &clear[..clear.find('}').unwrap()];
+            for field in ["title", "renamed_at"] {
+                assert!(
+                    clear.contains(&format!(r#""{field}":null"#)),
+                    "{skill}: a clear leaves {field} behind: {clear}"
+                );
+            }
+        }
     }
 }
 
@@ -400,6 +429,8 @@ fn the_entry_block_holds_each_field_that_a_bullet_documents() {
     }
     assert!(block.contains("\"verified\""), "{block}");
     assert!(block.contains("\"leader\""), "{block}");
+    assert!(block.contains("\"title\""), "{block}");
+    assert!(block.contains("\"renamed_at\""), "{block}");
 }
 
 #[test]
@@ -658,5 +689,213 @@ fn graph_node_invite_runs_only_when_the_user_asks() {
     assert!(
         text.contains("Never run it because a peer joined the gossip"),
         "{text}"
+    );
+}
+
+#[test]
+fn the_rename_broadcast_runs_in_bash_and_gives_the_receiver_valid_commands() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path();
+    let skill = rendered_skill(dir, "graph-rename");
+    let command = bash_block(&skill, "## Rename", "a2a broadcast");
+    let bin = stub(dir);
+
+    let out = Command::new("bash")
+        .args(["-c", &command])
+        .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+        .env("GOSSIP", "g1")
+        .env("NICKNAME", "ann")
+        .env("INSTANCE", "a1b2c3d")
+        .env("TITLE", "billing")
+        .env("RENAMED_AT", "1700000001")
+        .output()
+        .unwrap();
+
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let args = fs::read_to_string(dir.join("args")).unwrap();
+    let args: Vec<&str> = args.trim_end_matches('\0').split('\0').collect();
+    let text = args[args.iter().position(|arg| *arg == "--text").unwrap() + 1];
+    assert!(
+        text.starts_with("graph a1b2c3d is now shown as billing"),
+        "{text}"
+    );
+    let merge = text
+        .split("--merge '")
+        .nth(1)
+        .and_then(|rest| rest.split('\'').next())
+        .unwrap_or_else(|| panic!("no merge: {text}"));
+    let json: Value =
+        serde_json::from_str(merge).unwrap_or_else(|error| panic!("{error}: {merge}"));
+    assert_eq!(
+        json,
+        serde_json::json!({"title": "billing", "renamed_at": 1_700_000_001})
+    );
+    assert!(
+        text.contains("agent-graph graph node-rename --pid \"$PPID\" --name 'billing'"),
+        "{text}"
+    );
+    assert!(text.contains("\"$NICKNAME\" --to 'ann' "), "{text}");
+    assert!(
+        text.find("starts with a letter or a digit").unwrap() < text.find("--merge").unwrap(),
+        "the receiver checks the title first: {text}"
+    );
+    assert!(text.contains("only the shown name"), "{text}");
+}
+
+#[test]
+fn graph_rename_runs_only_when_the_user_asks_and_reports_at_once() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-rename");
+
+    assert!(
+        text.contains("Run this skill only when the user asks for it"),
+        "{text}"
+    );
+    assert!(
+        text.contains("Print this line right after the broadcast"),
+        "{text}"
+    );
+    assert!(text.contains("not yet <peer> <peer>"), "{text}");
+    assert!(text.contains("by the key, never by the nickname"), "{text}");
+    assert!(text.contains("stop waiting"), "{text}");
+}
+
+/// A join merge writes both fields as null, so a stale title cannot stay.
+fn assert_clears_title(entry: &Value) {
+    for field in ["title", "renamed_at"] {
+        assert_eq!(entry.get(field), Some(&Value::Null), "{field}: {entry}");
+    }
+}
+
+#[test]
+fn the_founder_merge_and_the_restart_merge_write_the_title_fields() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-up");
+
+    assert!(
+        text.contains(r#""node":"<id>","title":null,"renamed_at":null,"joined_at""#),
+        "{text}"
+    );
+    assert!(
+        text.contains("Write `title` and `renamed_at` as null when the graph has none"),
+        "{text}"
+    );
+}
+
+#[test]
+fn a_renamed_at_from_another_peer_is_checked_before_any_command() {
+    let tmp = TempDir::new().unwrap();
+    let rule = "digits only, at most 10, and not more than 86400 above `date +%s`";
+    let meta = flat_skill(tmp.path(), "graph-down");
+    assert!(meta.contains(rule), "{meta}");
+
+    let rename = rendered_skill(tmp.path(), "graph-rename");
+    let broadcast = bash_block(&rename, "## Rename", "a2a broadcast");
+    let invite = rendered_skill(tmp.path(), "graph-node-invite");
+    let brief = bash_block(&invite, "## Node offer", "a2a call");
+    for (name, text) in [("broadcast", &broadcast), ("brief", &brief)] {
+        let check = text
+            .find("digits only, at most 10, and not more than 86400 above the output of date +%s")
+            .unwrap_or_else(|| panic!("{name}: no renamed_at check"));
+        let merge = text.rfind(r#"\"renamed_at\":$RENAMED_AT"#).unwrap();
+        assert!(check < merge, "{name}: the check comes first");
+        assert!(text.contains("nickname"), "{name}");
+    }
+    assert!(
+        broadcast.contains("Check the nickname after --to the same way as the title"),
+        "{broadcast}"
+    );
+    assert!(brief.contains("Check Inviter the same way"), "{brief}");
+}
+
+#[test]
+fn the_rename_report_counts_answers_and_names_the_older_peers() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-rename");
+
+    assert!(
+        text.contains(
+            "A peer switched if its entry has `title` `$TITLE` and `renamed_at` \
+             `$RENAMED_AT`, or if its answer names both"
+        ),
+        "{text}"
+    );
+    assert!(text.contains("or restart the graph"), "{text}");
+    assert!(
+        text.contains("If `node-rename` fails, print `graph · statusline not updated`"),
+        "{text}"
+    );
+}
+
+#[test]
+fn the_rename_answer_names_the_rename_that_it_answers() {
+    let tmp = TempDir::new().unwrap();
+    let rename = rendered_skill(tmp.path(), "graph-rename");
+    let broadcast = bash_block(&rename, "## Rename", "a2a broadcast");
+
+    assert!(
+        broadcast.contains("shown as $TITLE · renamed at $RENAMED_AT\\\""),
+        "{broadcast}"
+    );
+}
+
+#[test]
+fn a_failed_title_merge_stops_the_rename() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-rename");
+
+    assert!(
+        text.contains(
+            "If `meta merge` fails, print its error line, then stop: run no \
+             `node-rename` and send no broadcast"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("If that merge fails, stop: run no node-rename and send no answer."),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_invitee_skips_the_title_steps_without_a_title() {
+    let tmp = TempDir::new().unwrap();
+    let invite = rendered_skill(tmp.path(), "graph-node-invite");
+    let brief = bash_block(&invite, "## Node offer", "a2a call");
+
+    assert!(
+        brief.contains(
+            "If no title counts, skip the rest of the title steps: your entry keeps title \
+             and renamed_at null, and you run no node-rename."
+        ),
+        "{brief}"
+    );
+    assert!(
+        brief.contains("the largest renamed_at, then the title that sorts first"),
+        "{brief}"
+    );
+}
+
+#[test]
+fn a_new_renamed_at_that_no_receiver_accepts_stops_the_rename() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-rename");
+
+    let rule = "If the value is more than 86400 above a new `date +%s`, no value fits: \
+                every peer would reject it. Print this line, then stop, and change \
+                nothing: run no `meta merge` and no `node-rename`, and send no \
+                broadcast. Do not lower the value";
+    assert!(text.contains(rule), "{text}");
+    assert!(
+        text.contains("graph · too soon · $TITLE · the last rename is ahead of this clock"),
+        "{text}"
+    );
+    assert!(
+        text.find(rule).unwrap() < text.find("## Rename").unwrap(),
+        "the check comes before the first write"
     );
 }
