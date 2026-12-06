@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::path::{Path, PathBuf};
 
@@ -10,11 +11,29 @@ pub struct Node {
     pub tags: Vec<String>,
     pub icon: Option<String>,
     /// How many peers the node needs.
-    pub count: u32,
+    pub count: Count,
     /// The model the node prefers, matched against a peer's model.
     pub model: Option<String>,
     /// The traits that the node can run.
     pub traits: Vec<String>,
+}
+
+/// The `count` of a node.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Count {
+    /// This number of peers, 1 or more.
+    Exact(u32),
+    /// Any number of peers, also none: `count: "*"`.
+    Any,
+}
+
+impl fmt::Display for Count {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Exact(count) => count.fmt(formatter),
+            Self::Any => formatter.write_str("*"),
+        }
+    }
 }
 
 /// Graph folders in `.agent-graph/graphs/` from `start` up to `/`, by name.
@@ -86,13 +105,9 @@ pub fn load(dir: &Path) -> Result<Node, String> {
         Some(value) => frontmatter::inline_list(value)
             .ok_or("traits must be an inline list, for example `traits: [qa]`")?,
     };
-    let count = match frontmatter.get("count") {
-        None => 1,
-        Some(value) => value
-            .parse()
-            .ok()
-            .filter(|count| *count >= 1)
-            .ok_or_else(|| format!("count is `{value}`, must be a whole number of 1 or more"))?,
+    let count = match frontmatter.raw("count") {
+        None => Count::Exact(1),
+        Some(raw) => parse_count(raw, frontmatter.get("count").unwrap_or(raw))?,
     };
     markdown::check_boundaries(&content)
         .map_err(|(line, reason)| format!("index.md:{line}: {reason}"))?;
@@ -106,4 +121,21 @@ pub fn load(dir: &Path) -> Result<Node, String> {
         model,
         traits,
     })
+}
+
+/// `raw` is the value as written, and `value` is it without quotes. The star
+/// must have quotes, because a bare `*` is not valid YAML.
+fn parse_count(raw: &str, value: &str) -> Result<Count, String> {
+    match raw {
+        r#""*""# | "'*'" => Ok(Count::Any),
+        "*" => Err(r#"count is `*`, quote it: `count: "*"`"#.to_string()),
+        _ => value
+            .parse()
+            .ok()
+            .filter(|count| *count >= 1)
+            .map(Count::Exact)
+            .ok_or_else(|| {
+                format!("count is `{value}`, must be a whole number of 1 or more, or `\"*\"`")
+            }),
+    }
 }

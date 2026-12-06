@@ -389,9 +389,11 @@ fn run_graph(command: GraphCommand, cwd: &Path, stdout: &mut impl Write) -> Resu
                 .iter()
                 .filter(|vertex| vertex.subgraph.is_some())
             {
-                let node = node::load(&graph::node_dir(dir, vertex)).ok();
-                let count = node.as_ref().map_or(1, |node| node.count);
-                let model = node.and_then(|node| node.model).unwrap_or_default();
+                let node = node::load(&graph::node_dir(dir, vertex)).map_err(|reason| {
+                    anyhow!("node `{name}/{}` is not valid: {reason}", vertex.label)
+                })?;
+                let count = node.count;
+                let model = node.model.unwrap_or_default();
                 let lead = if vertex.lead { "lead" } else { "-" };
                 writeln!(
                     stdout,

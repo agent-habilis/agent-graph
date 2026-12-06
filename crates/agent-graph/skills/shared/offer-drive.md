@@ -33,4 +33,5 @@ the gossip skill, with these rules for node offers:
   When the peer approves, close that task with `--state completed`.
 - **Artifact `loaded <node>`:** approve it with a follow-up that carries
   `--task-id`. The new peer wrote its own meta entry. Write nothing.
-- **`failed` or `task_timeout`:** the place is open again.
+- **`failed` or `task_timeout`:** the offer is over. Follow the rules for a
+  failed offer below.

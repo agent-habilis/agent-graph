@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::{env, fs};
 
 use agent_graph_core::graph::{self, Graph};
-use agent_graph_core::node;
+use agent_graph_core::node::{self, Count};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 
@@ -210,18 +210,14 @@ fn render(
             ids.insert(&vertex.id, vec![mermaid_id(&vertex.id)]);
             continue;
         }
-        let node = node::load(&graph::node_dir(dir, vertex)).ok();
-        let count = node
-            .as_ref()
-            .map_or(1, |node| usize::try_from(node.count).unwrap_or(usize::MAX));
+        let node = node::load(&graph::node_dir(dir, vertex))
+            .map_err(|reason| warnings.push(format!("{} · not valid: {reason}", vertex.label)))
+            .ok();
+        let count = node.as_ref().map(|node| node.count);
         let preferred = node.and_then(|node| node.model);
         let members = placed.get(vertex.id.as_str()).cloned().unwrap_or_default();
         drawn += members.len();
-        if members.len() < count {
-            let open = count - members.len();
-            let noun = if open == 1 { "place" } else { "places" };
-            warnings.push(format!("{} · {open} open {noun}", vertex.label));
-        }
+        warnings.extend(open_places(&vertex.label, count, members.len()));
         let (open_shape, close_shape) = if vertex.lead {
             if members.len() > 1 {
                 warnings.push(format!(
@@ -235,6 +231,13 @@ fn render(
             ('[', ']')
         };
         let mut peer_ids = Vec::new();
+        // A `*` node with no peers stays in the drawing, so that its edges do.
+        if count == Some(Count::Any) && members.is_empty() {
+            let id = format!("{}__{}__none", mermaid_id(instance), mermaid_id(&vertex.id));
+            let label = clean(&format!("{} · no peers", vertex.label));
+            let _ = writeln!(vertices, "    {id}{open_shape}{label}{close_shape}");
+            peer_ids.push(id);
+        }
         for (key, meta) in members {
             let nick = nick(key, meta);
             let mut problems = problems(gossip, key, meta, preferred.as_deref(), me);
@@ -274,6 +277,20 @@ fn render(
     let mut warnings: Vec<String> = warnings.iter().map(|warning| one_line(warning)).collect();
     warnings.sort();
     (out, warnings)
+}
+
+/// A warning for a node with a fixed count that is not full. A `*` node has no
+/// places to fill, and a node that is not valid has no known count.
+fn open_places(node: &str, count: Option<Count>, filled: usize) -> Option<String> {
+    let Some(Count::Exact(count)) = count else {
+        return None;
+    };
+    let open = usize::try_from(count)
+        .unwrap_or(usize::MAX)
+        .checked_sub(filled)
+        .filter(|open| *open > 0)?;
+    let noun = if open == 1 { "place" } else { "places" };
+    Some(format!("{node} · {open} open {noun}"))
 }
 
 /// A warning for entries with another hash, for each entry that misses a key,
