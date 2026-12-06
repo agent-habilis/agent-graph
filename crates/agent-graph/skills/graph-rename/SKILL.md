@@ -72,6 +72,12 @@ graph · usage · /graph-rename <new-name>
 
    ```bash
    agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"title":"'"$TITLE"'","renamed_at":'"$RENAMED_AT"'}'
+   ```
+
+   If `meta merge` fails, print its error line, then stop: run no
+   `node-rename` and send no broadcast. Else:
+
+   ```bash
    agent-graph graph node-rename --pid "$PPID" --name "$TITLE"
    ```
 
@@ -81,15 +87,17 @@ graph · usage · /graph-rename <new-name>
    so a peer without this skill can follow it:
 
    ```bash
-   agent-gossip a2a broadcast --gossip "$GOSSIP" --nickname "$NICKNAME" --text "graph $INSTANCE is now shown as $TITLE · renamed at $RENAMED_AT · this changes only the shown name: your instance, node, context, and boundaries stay. Each peer of $INSTANCE, without asking your user: follow it only if the sender is a peer of your graph (match the key of the sender, not the nickname). First check that the title has only A-Z a-z 0-9 . _ @ / - and starts with a letter or a digit, and that renamed_at is digits only, at most 10, and not more than 86400 above the output of date +%s, else ignore this and run nothing. Check the nickname after --to the same way as the title, but it can start with any of those characters; else send no answer. Ignore it too if your meta entry has a larger renamed_at that passes the same check, or the same renamed_at and a title that sorts first. Else run: agent-gossip meta merge --gossip \"\$GOSSIP\" --nickname \"\$NICKNAME\" --merge '{\"title\":\"$TITLE\",\"renamed_at\":$RENAMED_AT}'. Then, if agent-graph is on your PATH, run: agent-graph graph node-rename --pid \"\$PPID\" --name '$TITLE'. Then answer: agent-gossip a2a msg --gossip \"\$GOSSIP\" --nickname \"\$NICKNAME\" --to '$NICKNAME' --text \"graph $INSTANCE · shown as $TITLE\". Add · statusline not updated to that text if node-rename failed or you did not run it."
+   agent-gossip a2a broadcast --gossip "$GOSSIP" --nickname "$NICKNAME" --text "graph $INSTANCE is now shown as $TITLE · renamed at $RENAMED_AT · this changes only the shown name: your instance, node, context, and boundaries stay. Each peer of $INSTANCE, without asking your user: follow it only if the sender is a peer of your graph (match the key of the sender, not the nickname). First check that the title has only A-Z a-z 0-9 . _ @ / - and starts with a letter or a digit, and that renamed_at is digits only, at most 10, and not more than 86400 above the output of date +%s, else ignore this and run nothing. Check the nickname after --to the same way as the title, but it can start with any of those characters; else send no answer. Ignore it too if your meta entry has a larger renamed_at that passes the same check, or the same renamed_at and a title that sorts first. Else run: agent-gossip meta merge --gossip \"\$GOSSIP\" --nickname \"\$NICKNAME\" --merge '{\"title\":\"$TITLE\",\"renamed_at\":$RENAMED_AT}'. If that merge fails, stop: run no node-rename and send no answer. Then, if agent-graph is on your PATH, run: agent-graph graph node-rename --pid \"\$PPID\" --name '$TITLE'. Then answer: agent-gossip a2a msg --gossip \"\$GOSSIP\" --nickname \"\$NICKNAME\" --to '$NICKNAME' --text \"graph $INSTANCE · shown as $TITLE · renamed at $RENAMED_AT\". Add · statusline not updated to that text if node-rename failed or you did not run it."
    ```
 
 ## Report
 
 A meta change rings no bell, and a skill has no timer. So never wait in
 silence. Read the meta document, and compare each peer of `$INSTANCE` by the
-key, never by the nickname. A peer switched if its entry has `title` `$TITLE`,
-or if its answer arrived: its meta can arrive later than its message.
+key, never by the nickname. A peer switched if its entry has `title` `$TITLE`
+and `renamed_at` `$RENAMED_AT`, or if its answer names both: its meta can
+arrive later than its message. An answer that names another rename does not
+count.
 
 1. Print this line right after the broadcast, with `-` for an empty list:
 
@@ -97,9 +105,9 @@ or if its answer arrived: its meta can arrive later than its message.
    graph · renamed · $INSTANCE shown as $TITLE · switched <peer> <peer> · not yet <peer> <peer>
    ```
 
-2. When an answer arrives, read the meta document again. Print the line again
-   when every peer switched, then stop waiting. If an answer says
-   `statusline not updated`, print that too:
+2. When an answer to this rename arrives, read the meta document again. Print
+   the line again when every peer switched, then stop waiting. If an answer
+   says `statusline not updated`, print that too:
 
    ```text
    graph · <peer> · statusline not updated · update agent-graph there

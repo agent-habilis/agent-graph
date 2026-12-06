@@ -800,7 +800,8 @@ fn the_rename_report_counts_answers_and_names_the_older_peers() {
 
     assert!(
         text.contains(
-            "A peer switched if its entry has `title` `$TITLE`, or if its answer arrived"
+            "A peer switched if its entry has `title` `$TITLE` and `renamed_at` \
+             `$RENAMED_AT`, or if its answer names both"
         ),
         "{text}"
     );
@@ -808,5 +809,54 @@ fn the_rename_report_counts_answers_and_names_the_older_peers() {
     assert!(
         text.contains("If `node-rename` fails, print `graph · statusline not updated`"),
         "{text}"
+    );
+}
+
+#[test]
+fn the_rename_answer_names_the_rename_that_it_answers() {
+    let tmp = TempDir::new().unwrap();
+    let rename = rendered_skill(tmp.path(), "graph-rename");
+    let broadcast = bash_block(&rename, "## Rename", "a2a broadcast");
+
+    assert!(
+        broadcast.contains("shown as $TITLE · renamed at $RENAMED_AT\\\""),
+        "{broadcast}"
+    );
+}
+
+#[test]
+fn a_failed_title_merge_stops_the_rename() {
+    let tmp = TempDir::new().unwrap();
+    let text = flat_skill(tmp.path(), "graph-rename");
+
+    assert!(
+        text.contains(
+            "If `meta merge` fails, print its error line, then stop: run no \
+             `node-rename` and send no broadcast"
+        ),
+        "{text}"
+    );
+    assert!(
+        text.contains("If that merge fails, stop: run no node-rename and send no answer."),
+        "{text}"
+    );
+}
+
+#[test]
+fn an_invitee_skips_the_title_steps_without_a_title() {
+    let tmp = TempDir::new().unwrap();
+    let invite = rendered_skill(tmp.path(), "graph-node-invite");
+    let brief = bash_block(&invite, "## Node offer", "a2a call");
+
+    assert!(
+        brief.contains(
+            "If no title counts, skip the rest of the title steps: your entry keeps title \
+             and renamed_at null, and you run no node-rename."
+        ),
+        "{brief}"
+    );
+    assert!(
+        brief.contains("the largest renamed_at, then the title that sorts first"),
+        "{brief}"
     );
 }

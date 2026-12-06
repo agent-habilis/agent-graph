@@ -1066,3 +1066,26 @@ fn graph_topology_takes_a_title_only_from_a_peer_of_the_graph() {
     );
     assert_eq!(by_title.status.code(), Some(1));
 }
+
+#[test]
+fn graph_topology_looks_up_a_title_with_the_hash_that_it_draws() {
+    let graph = graph();
+    let other_hash = r#""ff06":{"nickname":"fay","instance":"squad@main","graph":"squad","hash":"0000","node":"worker","title":"older","renamed_at":40}"#;
+    let meta = meta_of(&graph, &[&titled(ANN, "billing", 20), BOB, other_hash]);
+
+    let shown = topology(
+        &graph,
+        &meta,
+        ROSTER,
+        &["--me", ANN_KEY, "--name", "billing"],
+    );
+    let hidden = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY, "--name", "older"]);
+
+    assert!(shown.status.success(), "{}", stderr(&shown));
+    assert!(
+        stdout(&shown).contains("subgraph \"billing · squad@main"),
+        "{}",
+        stdout(&shown)
+    );
+    assert_eq!(hidden.status.code(), Some(1), "{}", stdout(&hidden));
+}

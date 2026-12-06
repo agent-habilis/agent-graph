@@ -68,8 +68,9 @@ impl Gossip {
     }
 
     /// The instance that `name` means: the instance of that name, else the one
-    /// instance with that title.
-    fn instance<'a>(&'a self, name: &'a str) -> Result<&'a str> {
+    /// instance with that title. The title is the one that `draw` shows to
+    /// `me`, so it comes from the same hash.
+    fn instance<'a>(&'a self, name: &'a str, me: &str) -> Result<&'a str> {
         let instances: BTreeSet<&str> = self
             .live_entries()
             .filter_map(|(_, entry)| entry["instance"].as_str())
@@ -79,7 +80,12 @@ impl Gossip {
         }
         let titled: Vec<&str> = instances
             .into_iter()
-            .filter(|instance| title(&self.graph_entries(instance), None) == Some(name))
+            .filter(|instance| {
+                let entries = self.graph_entries(instance);
+                // With no one hash, look at all, so `draw` can say why.
+                let hash = graph_hash(&entries, me, instance).ok();
+                title(&entries, hash) == Some(name)
+            })
             .collect();
         match titled.as_slice() {
             [] => Ok(name),
@@ -166,7 +172,7 @@ pub fn draw(
     me: &str,
 ) -> Result<(String, Vec<String>)> {
     let instance = match instance {
-        Some(name) => gossip.instance(name)?,
+        Some(name) => gossip.instance(name, me)?,
         None if gossip.entry(me).is_null() => bail!("`{me}` is not in the gossip meta"),
         None => gossip.entry(me)["instance"]
             .as_str()
