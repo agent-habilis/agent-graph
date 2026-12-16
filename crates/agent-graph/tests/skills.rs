@@ -212,6 +212,159 @@ fn send_node_gives_the_node_context_that_matches_the_context_hash_of_the_offer()
     assert!(args.contains(&sent.display().to_string()), "{args}");
 }
 
+/// The JSON object that starts at the first `{` after `marker`.
+fn json_after(text: &str, marker: &str) -> Value {
+    let rest = &text[text
+        .find(marker)
+        .unwrap_or_else(|| panic!("no {marker}: {text}"))..];
+    let start = rest.find('{').unwrap();
+    let mut depth = 0;
+    let end = rest[start..]
+        .char_indices()
+        .find_map(|(at, ch)| {
+            depth += match ch {
+                '{' => 1,
+                '}' => -1,
+                _ => 0,
+            };
+            (depth == 0).then_some(start + at + 1)
+        })
+        .unwrap();
+    let json = rest[start..end]
+        .replace("<leader>", "")
+        .replace("<epoch seconds>", "1700000000");
+    serde_json::from_str(&json).unwrap_or_else(|error| panic!("{error}: {json}"))
+}
+
+#[test]
+fn node_offer_brief_gives_a_peer_with_no_shell_a_path_with_only_mcp_tools() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path();
+    let bin = stub(dir);
+
+    for skill in ["graph-up", "graph-node-invite"] {
+        let command = bash_block(&rendered_skill(dir, skill), "## Node offer", "a2a call")
+            .replace("<id>", "worker")
+            .replace("<node>", "worker");
+        let out = Command::new("bash")
+            .args(["-c", &command])
+            .env("PATH", format!("{}:/usr/bin:/bin", bin.display()))
+            .env("GOSSIP", "g1")
+            .env("INVITER", "ann")
+            .env("PEER", "bob")
+            .env("INSTANCE", "demo")
+            .env("GRAPH", "squad1")
+            .env("HASH", "abc123")
+            .env("CONTEXT_HASH", "c0ffee")
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "{skill}");
+        let args = fs::read_to_string(dir.join("args")).unwrap();
+        let args: Vec<&str> = args.trim_end_matches('\0').split('\0').collect();
+        let text = args[args.iter().position(|arg| *arg == "--text").unwrap() + 1];
+
+        let path_c = &text[text
+            .find("C1.")
+            .unwrap_or_else(|| panic!("{skill}: no path C: {text}"))..];
+        assert!(
+            text.contains("If you cannot run a shell command, do C"),
+            "{skill}: {text}"
+        );
+        assert!(path_c.contains("send node text abc123/worker"), "{path_c}");
+        for tool in [
+            "gossip_info",
+            "get_meta",
+            "a2a_call",
+            "fetch_messages",
+            "approve true",
+            "apply_meta_merge",
+            "task_artifact",
+        ] {
+            assert!(
+                path_c.contains(tool),
+                "{skill}: path C lacks {tool}: {path_c}"
+            );
+        }
+        assert!(!path_c.contains("agent-gossip "), "{skill}: {path_c}");
+        assert!(!path_c.contains("shasum"), "{skill}: {path_c}");
+        let entry = json_after(path_c, "apply_meta_merge");
+        assert_eq!(entry["verified"], false, "{skill}");
+        assert_eq!(entry["instance"], "demo");
+        assert_eq!(entry["graph"], "squad1");
+        assert_eq!(entry["hash"], "abc123");
+        assert_eq!(entry["node"], "worker");
+        assert_eq!(entry["invited_by"], "ann");
+        // A peer with no shell cannot read the clock; a peer without
+        // `joined_at` sorts after the peers that have it.
+        assert!(entry.get("joined_at").is_none(), "{skill}: {entry}");
+    }
+}
+
+#[test]
+fn send_node_text_puts_the_node_context_in_the_artifact_text_not_a_file() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path();
+    let project = dir.join("project");
+    fs::create_dir_all(&project).unwrap();
+    let init = Command::new(env!("CARGO_BIN_EXE_agent-graph"))
+        .args(["graph", "init"])
+        .current_dir(&project)
+        .output()
+        .unwrap();
+    assert!(init.status.success());
+    let bin = stub(dir);
+    let env = [
+        ("GOSSIP", "g1"),
+        ("NICKNAME", "ann"),
+        ("SOURCE", "squad1"),
+        ("HASH", "abc123"),
+    ];
+    let expected = Command::new(env!("CARGO_BIN_EXE_agent-graph"))
+        .args(["graph", "node-up", "squad1/worker"])
+        .current_dir(&project)
+        .output()
+        .unwrap()
+        .stdout;
+    let expected = String::from_utf8(expected).unwrap();
+
+    for skill in ["graph-up", "graph-node-invite"] {
+        let text = rendered_skill(dir, skill);
+        assert!(text.contains("`send node text <hash>/<node>`"), "{skill}");
+        let send_block = bash_block(&text, "## Drive", "--text \"$(agent-graph graph node-up")
+            .replace("<node>", "worker")
+            .replace("<task id>", "t1");
+        run_block(&send_block, &project, &bin, &env);
+
+        let args = fs::read_to_string(dir.join("args")).unwrap();
+        let args: Vec<&str> = args.trim_end_matches('\0').split('\0').collect();
+        assert!(args.contains(&"artifact"), "{skill}: {args:?}");
+        assert!(!args.contains(&"--file"), "{skill}: {args:?}");
+        let sent = args[args.iter().position(|arg| *arg == "--text").unwrap() + 1];
+        assert_eq!(sent, expected.trim_end_matches('\n'), "{skill}");
+    }
+}
+
+/// agent-gossip refuses `--state working` without a `--text` and a
+/// `--progress`.
+#[test]
+fn every_working_status_gives_a_text_and_a_progress() {
+    let tmp = TempDir::new().unwrap();
+    let dir = tmp.path();
+
+    for skill in ["graph-up", "graph-node-invite"] {
+        let text = rendered_skill(dir, skill);
+        let working: Vec<&str> = text
+            .lines()
+            .filter(|line| line.contains("--state working"))
+            .collect();
+        assert!(!working.is_empty(), "{skill}");
+        for line in working {
+            assert!(line.contains("--text \""), "{skill}: {line}");
+            assert!(line.contains("--progress "), "{skill}: {line}");
+        }
+    }
+}
+
 #[test]
 fn the_lead_peer_marks_its_meta_entry_with_leader_true() {
     let tmp = TempDir::new().unwrap();
