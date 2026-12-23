@@ -56,6 +56,8 @@ struct Shared {
     roster_fails_after_a_result: bool,
     /// How many reads of the state see nothing yet: a slow arrival.
     slow_state_reads: usize,
+    /// The gossip refuses to cancel a task.
+    refuses_cancel: bool,
     /// The nicknames of the peers that went quiet.
     quiet: Vec<String>,
     meta: Map<String, Value>,
@@ -207,6 +209,9 @@ impl Run for FakeGossip {
                     notes: Vec::new(),
                 });
                 json!({"result": {}})
+            }
+            ("a2a", _) if room.refuses_cancel && args.contains(&"CancelTask") => {
+                bail!("agent-gossip a2a call: unknown peer");
             }
             ("a2a", verb) => {
                 let task = room
@@ -1071,4 +1076,35 @@ fn a_founder_that_loses_before_any_offer_leaves_nothing_in_the_state() {
     assert!(report.contains("bob keeps it"), "{report}");
     let slice = lab.gossip.0.lock().unwrap().state[&key("zed")].clone();
     assert_eq!(slice, json!({}));
+}
+
+#[test]
+fn a_cancel_that_the_gossip_refuses_does_not_stop_the_graph() {
+    let lab = Lab::new(4_100_003_200, &["ann", "bob", "cid", "dan"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let offers = lab.offers();
+    lab.dies("bob");
+    lab.gossip.0.lock().unwrap().refuses_cancel = true;
+
+    let report = advance(&lab.env("ann")).unwrap();
+
+    assert!(report.contains("cannot cancel worker to bob"), "{report}");
+    assert!(report.contains("offered: worker to dan"), "{report}");
+    assert!(!report.contains("bob for worker"), "{report}");
+    assert_eq!(lab.task_state(&offers[0].0), "submitted");
+}
+
+#[test]
+fn a_second_join_of_a_result_that_waits_sends_nothing() {
+    let lab = Lab::new(4_100_003_300, &["ann", "bob"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    join(&lab.env("bob"), &id).unwrap();
+    let sent = || lab.gossip.0.lock().unwrap().tasks[0].notes.len();
+    let before = sent();
+
+    let text = join(&lab.env("bob"), &id).unwrap();
+
+    assert!(text.contains("WORKER TEXT"), "{text}");
+    assert_eq!(sent(), before);
 }
