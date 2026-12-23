@@ -648,26 +648,36 @@ fn retire(homes: &Homes, agent: Agent) -> Result<usize> {
 }
 
 /// Take the server, and the skills of older versions, out of each of `agents`,
-/// or out of each agent.
+/// or out of each agent. One broken config does not stop the others.
 pub(crate) fn unplug(agents: &[Agent], stdout: &mut impl Write) -> Result<()> {
     let homes = Homes::from_env(|key| std::env::var(key).ok())?;
+    let mut failed = 0;
     for agent in selected(agents, |_| true) {
-        let integration = homes.integration(agent);
-        let removed = integration.remove()?;
-        let retired = homes.remove_retired_skills(agent)?;
-        let state = if removed || retired > 0 {
-            "removed"
-        } else {
-            "skipped"
-        };
-        writeln!(
-            stdout,
-            "{state}\t{}\t{}",
-            agent.label(),
-            integration.path().display()
-        )?;
+        let label = agent.label();
+        match uninstall(&homes, agent) {
+            Ok(removed) => {
+                let state = if removed { "removed" } else { "skipped" };
+                let integration = homes.integration(agent);
+                writeln!(stdout, "{state}\t{label}\t{}", integration.path().display())?;
+            }
+            Err(error) => {
+                failed += 1;
+                writeln!(stdout, "failed\t{label}\t{error:#}")?;
+            }
+        }
+    }
+    if failed > 0 {
+        bail!("{failed} agents failed");
     }
     Ok(())
+}
+
+/// Returns whether there was something to remove. The skills stay when the
+/// config cannot be edited.
+fn uninstall(homes: &Homes, agent: Agent) -> Result<bool> {
+    let removed = homes.integration(agent).remove()?;
+    let retired = homes.remove_retired_skills(agent)?;
+    Ok(removed || retired > 0)
 }
 
 /// Move an install of the old skills to the server. Homebrew cannot write to

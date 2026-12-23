@@ -279,6 +279,26 @@ fn plug_finds_the_old_skills_in_home_when_the_environment_moves_an_agent() {
 }
 
 #[test]
+fn unplug_goes_on_after_a_broken_config_and_ends_with_a_failure() {
+    let (_tmp, home) = root();
+    write(&home.join(".claude.json"), "{ not json");
+    old_skills(&home.join(".claude/skills"));
+    write(
+        &home.join(".cursor/mcp.json"),
+        r#"{"mcpServers": {"agent-graph": {}}}"#,
+    );
+
+    let out = run(&home, &["unplug"]);
+
+    assert!(!out.status.success());
+    assert!(stdout(&out).contains("failed\tclaude-code\t"), "{out:?}");
+    assert!(stdout(&out).contains("removed\tcursor\t"), "{out:?}");
+    assert_eq!(stdout(&out).lines().count(), 7, "one line per agent");
+    assert_eq!(read_json(&home.join(".cursor/mcp.json")), json!({}));
+    assert!(home.join(".claude/skills/graph-up").exists());
+}
+
+#[test]
 fn plug_skips_a_named_agent_that_is_not_on_the_machine() {
     let (_tmp, home) = root();
     let out = run(&home, &["plug", "--agent", "codex", "--agent", "codex"]);
