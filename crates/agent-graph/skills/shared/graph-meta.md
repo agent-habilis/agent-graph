@@ -6,10 +6,11 @@ document has one entry for each member, keyed by the session key of the member
 writes only its own entry. A merge goes to the top level of the entry, with no
 wrapper key.
 
-The block shows every field of an entry:
+The block shows every field that the graph writes in an entry:
 
 ```json
 {
+  "nickname": "<nickname>",
   "instance": "<instance>",
   "graph": "<graph folder name>",
   "hash": "<graph hash>",
@@ -22,15 +23,23 @@ The block shows every field of an entry:
 }
 ```
 
-A restart of the daemon gives a new key. The old entry stays in `absent` for
-up to 1 hour, and the peer reads as free. The new entry is empty. After a
-restart, a peer of a graph merges the whole entry again: `instance`, `graph`,
-`hash`, `node`, `joined_at`, `status`, and each of `invited_by`, `verified`,
-and `leader` that it has. Without `invited_by`, the peer reads as a founder.
+A restart of the daemon gives a new key. The new entry is empty, and the peer
+reads as free. After a restart, a peer of a graph merges the whole entry again:
+`nickname`, `instance`, `graph`, `hash`, `node`, `joined_at`, `status`, and
+each of `invited_by`, `verified`, and `leader` that it has. Without
+`invited_by`, the peer reads as a founder.
 
-The nickname of a peer is the field `.nickname` of its entry, not its key. Two
-peers can share a nickname. Never join an entry to a roster row by the
-nickname: match the key of the entry to the `pubkey` of the row.
+The roster is the `peers` list of this command. It has one row for each other
+member:
+
+```bash
+agent-gossip peers --gossip "$GOSSIP" --nickname "$NICKNAME"
+```
+
+Match the key of an entry to the `pubkey` of a row. Never join an entry to a
+roster row by the nickname. The nickname of a peer is the `.nickname` of its
+row. The `.nickname` of its entry is what the peer says about itself, and it
+can be absent.
 
 - `invited_by` is absent only on the founder: the peer that started the
   graph with `/graph-up`.
@@ -44,24 +53,27 @@ nickname: match the key of the entry to the `pubkey` of the row.
   node context that its inviter sent, and it could not check the graph
   hash. `agent-graph graph topology` warns about such a peer. On a peer
   that checked the hash, `verified` is absent.
-- `nickname`, `model`, `harness`, `host`, and `cwd` are in the entry too. The
-  gossip skill writes them when the peer joins.
+- `model`, `harness`, `host`, and `cwd` can be in the entry too.
+  The join tools of the `agent-gossip` MCP server write them, the `nickname`,
+  and `status` `idle`. `model` is there only if the peer gave it.
+- `agent-gossip` reads `node` and `instance` from your own entry. It shows them
+  in the header of the session, and as `graph` in `agent-gossip session`.
 - Read the document with:
 
   ```bash
   agent-gossip meta get --gossip "$GOSSIP" --nickname "$NICKNAME"
   ```
 
-  The output has `document` and `absent`. `absent` lists the keys of the
-  entries of peers that left or died. Such an entry is history. Your own key
-  is never in `absent`.
+  The output has `document`, `absent`, and `members`. `absent` lists the keys
+  of the entries of peers that died or went quiet. Such an entry is history.
+  Your own key is never in `absent`. The entry of a peer that leaves goes away.
 
 A **peer of a graph** is an entry that has the `instance` of the graph, the
 `hash` of the graph, and a `node`, and whose key is not in `absent`. A peer has
 one entry, so it is in one graph and one node at most.
 
-A peer is **free** if its entry has no `instance`, its key is not in `absent`,
-and it has no open node offer from you.
+A peer is **free** if its roster row has `quiet` `false`, its entry has no
+`instance` or it has no entry, and it has no open node offer from you.
 
 A **place** of a node is filled by a peer in that node, or by an open or
 approved node offer of yours for that node. The `loaded` artifact of an offer

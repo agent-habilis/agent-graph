@@ -12,9 +12,7 @@ out of it. A peer writes only its own meta entry, so this agent cannot remove
 the places of the other peers. It broadcasts the end of the graph, and each
 peer leaves its node by itself.
 
-This skill runs in a session that is already in a gossip. It uses the
-**Receive loop** and **Event handling** sections of the gossip skill that
-joined the gossip. Obey them here too: keep the bell armed.
+This skill runs in a session that is already in a gossip.
 
 ## Arguments
 
@@ -22,6 +20,8 @@ joined the gossip. Obey them here too: keep the bell armed.
 `a3f9c1d`. With no argument, take down the graph of this agent.
 
 <!-- include path="../shared/gossip-session.md" -->
+
+<!-- include path="../shared/gossip-tasks.md" -->
 
 <!-- include path="../shared/graph-meta.md" -->
 
@@ -48,8 +48,8 @@ graph · no graph · $INSTANCE
 
 ## Down
 
-1. Cancel each open node offer of yours for `$INSTANCE` with
-   `--method CancelTask`.
+1. Cancel each open node offer of yours for `$INSTANCE` per
+   the **Gossip tasks** section.
 
 2. If `$PEERS` is not empty, tell them. One broadcast reaches each peer:
 

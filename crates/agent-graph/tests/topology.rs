@@ -763,8 +763,9 @@ fn graph_topology_matches_the_roster_by_key_when_two_peers_share_a_nickname() {
         ),
     )
     .replace(r#""nickname":"dee","nickname":"cy""#, r#""nickname":"cy""#);
+    let twins = ROSTER.replace(r#""nickname":"dee""#, r#""nickname":"cy""#);
 
-    let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+    let out = topology(&graph, &meta, &twins, &["--me", ANN_KEY]);
 
     assert!(out.status.success(), "{}", stderr(&out));
     assert_eq!(
@@ -785,8 +786,9 @@ fn graph_topology_draws_two_peers_with_one_nickname_as_two_boxes() {
         ),
     )
     .replace(r#""nickname":"dee","nickname":"cy""#, r#""nickname":"cy""#);
+    let twins = ROSTER.replace(r#""nickname":"dee""#, r#""nickname":"cy""#);
 
-    let out = topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+    let out = topology(&graph, &meta, &twins, &["--me", ANN_KEY]);
 
     assert!(out.status.success(), "{}", stderr(&out));
     let text = stdout(&out);
@@ -798,4 +800,54 @@ fn graph_topology_draws_two_peers_with_one_nickname_as_two_boxes() {
         .collect();
     ids.dedup();
     assert_eq!(ids.len(), 2, "{text}");
+}
+
+/// The entry of a peer that joined with the CLI, not with the MCP join tools,
+/// has no `nickname`. The roster row with its key has it.
+#[test]
+fn graph_topology_names_a_peer_without_a_nickname_in_its_entry_from_the_roster() {
+    let graph = graph();
+    let bare = BOB.replace(r#""nickname":"bob","model":"claude-sonnet-5","#, "");
+    let out = topology(
+        &graph,
+        &meta_of(&graph, &[ANN, &bare, CY]),
+        ROSTER,
+        &["--me", ANN_KEY],
+    );
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("worker · bob"), "{}", stdout(&out));
+}
+
+#[test]
+fn graph_topology_takes_the_nickname_of_the_roster_over_the_one_in_the_entry() {
+    let graph = graph();
+    let renamed = BOB.replace(r#""nickname":"bob""#, r#""nickname":"mallory""#);
+    let out = topology(
+        &graph,
+        &meta_of(&graph, &[ANN, &renamed, CY]),
+        ROSTER,
+        &["--me", ANN_KEY],
+    );
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(stdout(&out).contains("worker · bob"), "{}", stdout(&out));
+    assert!(!stdout(&out).contains("mallory"), "{}", stdout(&out));
+}
+
+#[test]
+fn graph_topology_names_its_own_entry_without_a_nickname_by_the_start_of_the_key() {
+    let graph = graph();
+    let key = "ab".repeat(32);
+    let own = ANN
+        .replace("aa01", &key)
+        .replace(r#""nickname":"ann","#, "");
+    let out = topology(&graph, &meta_of(&graph, &[&own]), ROSTER, &["--me", &key]);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(
+        stdout(&out).contains("lead · abababab ← you"),
+        "{}",
+        stdout(&out)
+    );
 }

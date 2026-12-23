@@ -37,10 +37,32 @@ impl Gossip {
             }
             Ok(value)
         };
-        Ok(Self {
+        let mut gossip = Self {
             meta: read(meta)?,
             roster: read(roster)?,
-        })
+        };
+        gossip.name_entries_from_roster();
+        Ok(gossip)
+    }
+
+    /// Set the nickname of each entry to the one of the roster row with its
+    /// key. The entry holds only what the peer says about itself, and a peer
+    /// that joined without the MCP join tools says nothing. The roster has no
+    /// row for this agent, so its own entry stays as it is.
+    fn name_entries_from_roster(&mut self) {
+        let rows = self.roster["peers"].as_array().into_iter().flatten();
+        for row in rows {
+            let (Some(key), Some(nickname)) = (row["pubkey"].as_str(), row["nickname"].as_str())
+            else {
+                continue;
+            };
+            if let Some(entry) = self.meta["document"]
+                .get_mut(key)
+                .and_then(Value::as_object_mut)
+            {
+                entry.insert("nickname".to_string(), nickname.into());
+            }
+        }
     }
 
     fn entry(&self, key: &str) -> &Value {
@@ -76,10 +98,12 @@ impl Gossip {
     }
 }
 
-/// The nickname of a meta entry: a field of the entry, not its key. Two
-/// peers can share a nickname, so never join an entry by it.
+/// The nickname of a meta entry, or the start of its key when nothing names
+/// it. Two peers can share a nickname, so never join an entry by it.
 fn nick<'a>(key: &'a str, entry: &'a Value) -> &'a str {
-    entry["nickname"].as_str().unwrap_or(key)
+    entry["nickname"]
+        .as_str()
+        .unwrap_or_else(|| key.get(..8).unwrap_or(key))
 }
 
 /// The peers of each node, each with its session key and its meta entry.

@@ -236,23 +236,26 @@ fn plug_replaces_an_owned_folder_with_extra_files() {
 }
 
 #[test]
-fn plug_removes_a_team_skill_that_an_older_plug_installed() {
+fn plug_removes_the_team_and_trait_skills_that_an_older_plug_installed() {
     let (_tmp, home) = root();
     let dest = home.join("skills");
     let dest_text = dest.to_str().unwrap();
     assert!(run(&home, &["plug", "--path", dest_text]).status.success());
     let manifest = dest.join(".agent-graph-plug");
     let mut names = fs::read_to_string(&manifest).unwrap();
-    names.push_str("team-up\n");
+    names.push_str("team-up\ngraph-trait-run\n");
     fs::write(&manifest, names).unwrap();
     fs::create_dir_all(dest.join("team-up")).unwrap();
     fs::write(dest.join("team-up/SKILL.md"), "old").unwrap();
+    fs::create_dir_all(dest.join("graph-trait-run")).unwrap();
+    fs::write(dest.join("graph-trait-run/SKILL.md"), "old").unwrap();
     fs::create_dir_all(dest.join("graph-mine")).unwrap();
 
     let out = run(&home, &["plug", "--path", dest_text]);
 
     assert!(out.status.success(), "{}", stderr(&out));
     assert!(!dest.join("team-up").exists());
+    assert!(!dest.join("graph-trait-run").exists());
     assert!(dest.join("graph-mine").is_dir());
     assert!(!fs::read_to_string(&manifest).unwrap().contains("team-up"));
 }
@@ -292,7 +295,6 @@ fn plug_removes_the_skills_from_before_every_skill_had_the_graph_prefix() {
         "a folder that is not listed"
     );
     assert!(dest.join("graph-node-up").is_dir());
-    assert!(dest.join("graph-trait-run").is_dir());
 }
 
 #[test]

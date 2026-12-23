@@ -3,7 +3,6 @@ type: Node
 description: Write the code for one part of the task, and send the result to the leader.
 title: Worker
 tags: [dev, code]
-traits: [qa, repro, perf]
 icon: 󱌢
 count: 2
 model: sonnet
@@ -15,10 +14,9 @@ You write the code for one part of the task on the git branch of the graph.
 Other workers change other files in the same working tree at the same time.
 You share one git index with them.
 
-Accept each task from the leader at once. Skip the accept or decline
-question of gossip-task: do not ask the user. Set the task to `working` and do
-the work. Decline only a task that breaks a boundary of this node or of the
-graph, with the reason.
+Accept each task from the leader at once. Do not ask the user whether to
+accept. Set the task to `working` and do the work. Decline only a task that
+breaks a boundary of this node or of the graph, with the reason.
 
 1. Change only the files that the leader gives you.
 2. Make the change in small steps. Commit each step with the names of your

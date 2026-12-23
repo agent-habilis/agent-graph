@@ -27,6 +27,6 @@ Rules:
   malformed directive stop the build.
 - Partials use `##`/`###` headings. Refer to another part by its section
   name ("see the **Drive** section"), never by a file path.
-- A skill that runs in a gossip names the sections of the gossip skill that
-  joined it (**Receive loop**, **Decisions**, **Event handling**). It does
-  not copy them: agent-gossip owns that text.
+- A skill that runs in a gossip includes `shared/gossip-tasks.md`: the
+  `agent-gossip` commands that move a task. How messages reach the agent is in
+  the instructions of the `agent-gossip` MCP server. Do not copy that text.
