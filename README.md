@@ -176,6 +176,7 @@ A graph or node without an `icon` has no icon key.
 
 `agent-graph mcp` is the interface for agents. `plug` registers it with Claude Code, Codex, agy, Claude Desktop, pi, Cursor, and opencode, and skips an agent that is not on the machine.
 Run `plug` once. An upgrade needs no command.
+An older version could write skills into a folder of your choice with `plug --path`: nothing finds that folder now, so remove it yourself.
 
 | Tool | What it does |
 |---|---|

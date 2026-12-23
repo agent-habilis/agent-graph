@@ -241,6 +241,44 @@ fn the_start_of_the_mcp_server_moves_no_skills_and_prints_only_the_protocol() {
 }
 
 #[test]
+fn plug_finds_the_old_skills_in_home_when_the_environment_moves_an_agent() {
+    let (_tmp, home) = root();
+    let moved = [
+        ("CLAUDE_CONFIG_DIR", "claude", ".claude/skills"),
+        ("CODEX_HOME", "codex", ".codex/skills"),
+        ("PI_CODING_AGENT_DIR", "pi", ".pi/agent/skills"),
+    ];
+    let mut command = Command::new(BIN);
+    command
+        .arg("plug")
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin")
+        .current_dir(&home);
+    for (variable, dir, skills) in moved {
+        let dir = home.join("moved").join(dir);
+        command.env(variable, &dir);
+        old_skills(&dir.join("skills"));
+        old_skills(&home.join(skills));
+    }
+
+    let out = command.output().unwrap();
+
+    assert!(out.status.success(), "{out:?}");
+    for (_, dir, skills) in moved {
+        for root in [
+            home.join("moved").join(dir).join("skills"),
+            home.join(skills),
+        ] {
+            for name in ["graph-up", "graph-down", ".agent-graph-plug"] {
+                assert!(!root.join(name).exists(), "{}", root.join(name).display());
+            }
+            assert!(root.join("other").exists());
+        }
+    }
+}
+
+#[test]
 fn plug_skips_a_named_agent_that_is_not_on_the_machine() {
     let (_tmp, home) = root();
     let out = run(&home, &["plug", "--agent", "codex", "--agent", "codex"]);

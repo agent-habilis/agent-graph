@@ -155,48 +155,63 @@ impl Homes {
         }
     }
 
-    /// The skills that an older `plug` copied into `agent`, from its manifest.
-    fn retired_skills(&self, agent: Agent) -> Vec<PathBuf> {
-        let root = self.agent_dir(agent).join("skills");
-        let manifest = fs::read_to_string(root.join(SKILLS_MANIFEST)).unwrap_or_default();
-        manifest
-            .lines()
-            .filter(|name| {
-                SKILL_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
-                    && !name.contains(['/', '\\'])
-            })
-            .map(|name| root.join(name))
-            .collect()
+    /// The skills folders where an older `plug` can have written for `agent`.
+    /// It wrote below `$HOME` whatever the environment said, so an agent whose
+    /// folder is moved has two.
+    fn skill_roots(&self, agent: Agent) -> Vec<PathBuf> {
+        let below_home = match agent {
+            Agent::ClaudeCode => Some(".claude"),
+            Agent::Codex => Some(".codex"),
+            Agent::Pi => Some(".pi/agent"),
+            Agent::Agy | Agent::ClaudeDesktop | Agent::Cursor | Agent::OpenCode => None,
+        };
+        let mut roots = vec![self.agent_dir(agent).join("skills")];
+        roots.extend(below_home.map(|dir| self.home.join(dir).join("skills")));
+        roots.dedup();
+        roots
     }
 
     /// Remove the retired skills from `agent`. Returns how many there were.
     fn remove_retired_skills(&self, agent: Agent) -> Result<usize> {
         let mut removed = 0;
-        for dir in self.retired_skills(agent) {
-            // A link goes as a link: its target can be a source in a repo.
-            let outcome = match dir.symlink_metadata() {
-                Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&dir),
-                Ok(_) => fs::remove_file(&dir),
-                Err(_) => continue,
-            };
-            outcome.with_context(|| format!("cannot remove {}", dir.display()))?;
-            removed += 1;
+        for root in self.skill_roots(agent) {
+            removed += remove_listed_skills(&root)?;
         }
-        // Last, so that a failure above leaves the list for the next run.
-        let manifest = self.agent_dir(agent).join("skills").join(SKILLS_MANIFEST);
-        match fs::remove_file(&manifest) {
-            Err(error) if error.kind() != io::ErrorKind::NotFound => {
-                Err(error).with_context(|| format!("cannot remove {}", manifest.display()))
-            }
-            _ => Ok(removed),
-        }
+        Ok(removed)
     }
 
     fn has_retired_skills(&self, agent: Agent) -> bool {
-        self.agent_dir(agent)
-            .join("skills")
-            .join(SKILLS_MANIFEST)
-            .is_file()
+        self.skill_roots(agent)
+            .iter()
+            .any(|root| root.join(SKILLS_MANIFEST).is_file())
+    }
+}
+
+/// Remove the skills that the manifest in `root` lists, then the manifest.
+/// Returns how many skills there were.
+fn remove_listed_skills(root: &Path) -> Result<usize> {
+    let manifest = root.join(SKILLS_MANIFEST);
+    let listed = fs::read_to_string(&manifest).unwrap_or_default();
+    let skills = listed.lines().filter(|name| {
+        SKILL_PREFIXES.iter().any(|prefix| name.starts_with(prefix)) && !name.contains(['/', '\\'])
+    });
+    let mut removed = 0;
+    for dir in skills.map(|name| root.join(name)) {
+        // A link goes as a link: its target can be a source in a repo.
+        let outcome = match dir.symlink_metadata() {
+            Ok(metadata) if metadata.is_dir() => fs::remove_dir_all(&dir),
+            Ok(_) => fs::remove_file(&dir),
+            Err(_) => continue,
+        };
+        outcome.with_context(|| format!("cannot remove {}", dir.display()))?;
+        removed += 1;
+    }
+    // Last, so that a failure above leaves the list for the next run.
+    match fs::remove_file(&manifest) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => {
+            Err(error).with_context(|| format!("cannot remove {}", manifest.display()))
+        }
+        _ => Ok(removed),
     }
 }
 
