@@ -28,7 +28,9 @@ pub(crate) fn pack(dir: &Path) -> Result<Files> {
             .with_context(|| format!("cannot send {}: not a text file", path.display()))?;
         files.insert(name.to_string(), text);
     }
-    let bytes: usize = files.values().map(String::len).sum();
+    // The limit of the gossip is on the JSON, where an escape takes more bytes
+    // than its character.
+    let bytes = serde_json::to_vec(&files)?.len();
     if bytes > MAX_BYTES {
         bail!("the graph has {bytes} bytes, more than the {MAX_BYTES} that fit in the gossip");
     }
@@ -364,5 +366,16 @@ mod tests {
             errors,
             [(1, "`nodes/worker/logo.png` is not a text file".to_string())]
         );
+    }
+
+    #[test]
+    fn the_size_limit_counts_the_json_that_the_gossip_gets() {
+        let tmp = tempfile::tempdir().unwrap();
+        // 300 KiB of text, and each quote is 2 bytes in JSON.
+        fs::write(tmp.path().join("index.md"), "\"".repeat(300 * 1024)).unwrap();
+
+        let error = pack(tmp.path()).unwrap_err().to_string();
+
+        assert!(error.contains("more than"), "{error}");
     }
 }
