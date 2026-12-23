@@ -910,3 +910,44 @@ fn a_graph_has_one_lead_while_its_offer_is_open() {
     assert_eq!(lab.task_state(&second), "failed");
     assert_eq!(lab.entry("dan")["instance"], Value::Null);
 }
+
+/// Nothing of a graph that did not start: no meta entry, no statusline file,
+/// and nothing in the state.
+fn assert_nothing_started(lab: &Lab) {
+    let file = format!("/tmp/agent-graph/{}.json", lab.env("ann").pid);
+    assert!(!Path::new(&file).is_file(), "{file}");
+    assert_eq!(lab.entry("ann")["instance"], Value::Null);
+    let slice = lab.gossip.0.lock().unwrap().state.get(&key("ann")).cloned();
+    assert!(slice.is_none_or(|slice| slice == json!({})));
+}
+
+#[test]
+fn a_graph_that_cannot_be_packed_leaves_nothing_behind() {
+    let lab = Lab::new(4_100_002_300, &["ann", "bob"]);
+    let large = lab
+        .tmp
+        .path()
+        .join("project/.agent-graph/graphs/squad/large.md");
+    fs::write(large, "x".repeat(600 * 1024)).unwrap();
+
+    let error = up(&lab.env("ann"), "squad", None, Some("s1")).unwrap_err();
+
+    assert!(error.to_string().contains("more than"), "{error}");
+    assert_eq!(lab.entry("ann"), Value::Null);
+    assert_nothing_started(&lab);
+}
+
+#[test]
+fn a_graph_whose_first_place_cannot_be_taken_leaves_nothing_behind() {
+    let lab = Lab::new(4_100_002_400, &["ann", "bob"]);
+    // A folder where the statusline file goes makes its write fail.
+    let file = format!("/tmp/agent-graph/{}.json", lab.env("ann").pid);
+    fs::create_dir_all(&file).unwrap();
+
+    let result = up(&lab.env("ann"), "squad", None, Some("s1"));
+
+    fs::remove_dir(&file).unwrap();
+    let _ = fs::remove_file(format!("{file}.tmp"));
+    assert!(result.is_err());
+    assert_nothing_started(&lab);
+}

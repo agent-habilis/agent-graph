@@ -342,11 +342,19 @@ pub(crate) fn up(
             running.instance
         );
     }
-    let text = take_place(env, &session, &running, dir, &place, None)?;
+    // A graph that does not fit in the gossip fails before anything is written.
+    let files = bundle::pack(dir)?;
     // Only the peers that are here now get an offer. A peer that joins the
     // gossip later is not asked on its own.
     let candidates: Vec<&str> = room.peers().map(|(key, _, _)| key).collect();
-    session.merge_state(&json!({ "graph_candidates": candidates }))?;
+    session.merge_state(&json!({
+        "graph_candidates": candidates,
+        "graph_files": { &running.hash: files },
+    }))?;
+    let text = take_place(env, &session, &running, dir, &place, None).inspect_err(|_| {
+        // This error says more than one of the clean-up would.
+        let _ = clear_state(&session);
+    })?;
     let mut report = advance(env)?;
     for Place { id, .. } in places.iter().filter(|any| any.count == Count::Any) {
         writeln!(
@@ -397,7 +405,15 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
         let candidates = slice["graph_candidates"].as_array();
         let candidates = candidates.map_or(&[][..], Vec::as_slice);
         let places = places(&dir, &graph);
-        offer_open_places(env, &running, &dir, &places, candidates, &mut report)?;
+        let stored = !slice["graph_files"][&running.hash].is_null();
+        offer_open_places(
+            env,
+            &running,
+            (&dir, &places),
+            candidates,
+            stored,
+            &mut report,
+        )?;
     }
 
     // The offers changed, so read the tasks again.
@@ -528,9 +544,9 @@ fn free_peers(room: &Room, session: &Session<'_>, model: Option<&str>) -> Vec<St
 fn offer_open_places(
     env: &Env<'_>,
     running: &Running,
-    dir: &Path,
-    places: &[Place],
+    (dir, places): (&Path, &[Place]),
     candidates: &[Value],
+    mut stored: bool,
     report: &mut String,
 ) -> Result<()> {
     for place in places {
@@ -570,7 +586,11 @@ fn offer_open_places(
             .take(open)
             .collect();
         for peer in &chosen {
-            send_offer(&session, &room, running, dir, place, peer)?;
+            if !stored {
+                store_files(&session, running, dir)?;
+                stored = true;
+            }
+            send_offer(&session, &room, running, place, peer)?;
             writeln!(report, "offered: {} to {peer}", place.id)?;
         }
         let left = open - chosen.len();
@@ -585,17 +605,21 @@ fn offer_open_places(
     Ok(())
 }
 
-/// Put the files of the graph into the own state slice, then open the task.
+/// Put the files of the graph into the own state slice, where the peer of an
+/// offer reads them.
+fn store_files(session: &Session<'_>, running: &Running, dir: &Path) -> Result<()> {
+    let files = bundle::pack(dir)?;
+    session.merge_state(&json!({ "graph_files": { &running.hash: files } }))
+}
+
+/// Open the task of an offer. The files of the graph are in the state already.
 fn send_offer(
     session: &Session<'_>,
     room: &Room,
     running: &Running,
-    dir: &Path,
     place: &Place,
     peer: &str,
 ) -> Result<()> {
-    let files = bundle::pack(dir)?;
-    session.merge_state(&json!({ "graph_files": { &running.hash: files } }))?;
     session.open_task(
         peer,
         &label(&running.instance, &place.id),
@@ -673,7 +697,8 @@ pub(crate) fn invite(env: &Env<'_>, node: &str, peer: Option<&str>) -> Result<St
             .next()
             .context("no peer of the gossip is free")?,
     };
-    send_offer(&session, &room, &running, &dir, &place, &chosen)?;
+    store_files(&session, &running, &dir)?;
+    send_offer(&session, &room, &running, &place, &chosen)?;
     Ok(format!(
         "offered: {node} of graph {} to {chosen}. Call graph_advance when a message on this offer arrives.",
         running.instance
