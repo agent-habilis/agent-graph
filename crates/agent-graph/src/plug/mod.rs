@@ -275,6 +275,26 @@ impl Integration {
         }
     }
 
+    /// Whether our entry is there, read from the disk.
+    fn has_entry(&self) -> Result<bool> {
+        let read = |path: &Path| read_optional(path).map(Option::unwrap_or_default);
+        let in_json = |path: &Path, key: &str| -> Result<bool> {
+            Ok(parse_json(&read(path)?)?
+                .get(key)
+                .is_some_and(|servers| servers.get(SERVER).is_some()))
+        };
+        match self {
+            Integration::Json(path) => in_json(path, "mcpServers"),
+            Integration::OpenCode(path) => in_json(path, "mcp"),
+            Integration::Toml(path) => Ok(parse_toml(&read(path)?)?
+                .get("mcp_servers")
+                .and_then(Item::as_table_like)
+                .is_some_and(|servers| servers.contains_key(SERVER))),
+            Integration::AgyPlugin { plugin, .. } => Ok(plugin.join("mcp_config.json").is_file()),
+            Integration::PiExtension(dir) => Ok(dir.join("index.ts").is_file()),
+        }
+    }
+
     /// Take our entry out. Returns whether there was one.
     pub(crate) fn remove(&self) -> Result<bool> {
         match self {
@@ -595,6 +615,20 @@ fn install(homes: &Homes, agent: Agent, bin: &Bin) -> Result<usize> {
     homes
         .integration(agent)
         .install(bin, &crate::mcp::tool_names())?;
+    retire(homes, agent)
+}
+
+/// Another program can write the config at the same time, so it is read
+/// again. Without our entry the old skills stay, and the next command tries
+/// again.
+fn retire(homes: &Homes, agent: Agent) -> Result<usize> {
+    let integration = homes.integration(agent);
+    if !integration.has_entry()? {
+        bail!(
+            "{} has no {SERVER} entry after the write: another program wrote it, run plug again",
+            integration.path().display()
+        );
+    }
     homes.remove_retired_skills(agent)
 }
 
@@ -623,7 +657,8 @@ pub(crate) fn unplug(agents: &[Agent], stdout: &mut impl Write) -> Result<()> {
 
 /// Move an install of the old skills to the server. Homebrew cannot write to
 /// `$HOME`, so the first command of an upgraded binary does it: the old skills
-/// call one. It touches only an agent that has the manifest of those skills, and
+/// call one. `mcp` does not run it: a harness that starts the server has the
+/// entry already. It touches only an agent that has the manifest of those skills, and
 /// it says nothing, because the command that runs owns the output. After a
 /// failure, the next command tries again.
 pub(crate) fn migrate() {
@@ -646,5 +681,38 @@ pub(crate) fn migrate() {
     };
     for agent in retired {
         let _ = install(&homes, agent, &bin);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Claude Code writes `.claude.json` too, and it can write its own copy
+    /// over ours right after `plug`.
+    #[test]
+    fn the_old_skills_stay_while_the_config_has_no_entry() {
+        let tmp = tempfile::tempdir().unwrap();
+        let home = tmp.path().to_str().unwrap().to_owned();
+        let homes = Homes::from_env(|key| (key == "HOME").then(|| home.clone())).unwrap();
+        let skills = tmp.path().join(".claude/skills");
+        fs::create_dir_all(skills.join("graph-up")).unwrap();
+        fs::write(skills.join(SKILLS_MANIFEST), "graph-up\n").unwrap();
+        let config = tmp.path().join(".claude.json");
+
+        for lost in ["{}", r#"{"mcpServers": {"other": {}}}"#] {
+            fs::write(&config, lost).unwrap();
+            let error = retire(&homes, Agent::ClaudeCode).unwrap_err();
+            assert!(
+                error.to_string().contains("no agent-graph entry"),
+                "{error}"
+            );
+            assert!(skills.join("graph-up").exists());
+            assert!(skills.join(SKILLS_MANIFEST).exists());
+        }
+
+        fs::write(&config, r#"{"mcpServers": {"agent-graph": {}}}"#).unwrap();
+        assert_eq!(retire(&homes, Agent::ClaudeCode).unwrap(), 1);
+        assert!(!skills.join("graph-up").exists());
     }
 }

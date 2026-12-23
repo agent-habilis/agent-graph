@@ -1,7 +1,8 @@
 use std::fs;
+use std::io::Write;
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -184,6 +185,59 @@ fn the_first_command_of_an_installed_binary_moves_the_old_skills_to_the_server()
         !home.join(".cursor/mcp.json").exists(),
         "cursor had no old skill"
     );
+}
+
+/// Every file and folder below `dir`, with the content of each file.
+fn tree(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_symlink() || path.is_file() {
+            entries.push((path.clone(), fs::read(&path).unwrap_or_default()));
+        } else {
+            entries.push((path.clone(), Vec::new()));
+            entries.extend(tree(&path));
+        }
+    }
+    entries.sort();
+    entries
+}
+
+#[test]
+fn the_start_of_the_mcp_server_moves_no_skills_and_prints_only_the_protocol() {
+    let (_tmp, home) = root();
+    old_skills(&home.join(".claude/skills"));
+    write(&home.join(".claude.json"), "{}");
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    symlink(BIN, bin.join("agent-graph")).unwrap();
+    let before = tree(&home);
+
+    let mut server = Command::new(BIN)
+        .arg("mcp")
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", &bin)
+        .current_dir(&home)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let initialize = json!({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+        "protocolVersion": "2025-06-18", "capabilities": {},
+        "clientInfo": {"name": "test", "version": "0"}
+    }});
+    // The server ends when its input closes.
+    writeln!(server.stdin.take().unwrap(), "{initialize}").unwrap();
+    let out = server.wait_with_output().unwrap();
+
+    let lines = stdout(&out);
+    assert!(!lines.is_empty(), "{out:?}");
+    for line in lines.lines() {
+        let message: Value = serde_json::from_str(line).unwrap();
+        assert_eq!(message["jsonrpc"], "2.0", "{line}");
+    }
+    assert_eq!(tree(&home), before);
 }
 
 #[test]

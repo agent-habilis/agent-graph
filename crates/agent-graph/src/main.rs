@@ -198,7 +198,10 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<()> {
-    if !matches!(cli.command, Command::Plug { .. } | Command::Unplug { .. }) {
+    if !matches!(
+        cli.command,
+        Command::Plug { .. } | Command::Unplug { .. } | Command::Mcp { .. }
+    ) {
         plug::migrate();
     }
     let cwd = env::current_dir()?;
