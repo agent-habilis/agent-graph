@@ -396,7 +396,10 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
 
     let mut report = String::new();
     take_title(env, &session, &room, &running, &mut report)?;
-    let joined = settle_offers(env, &session, &running, &mut report)?;
+    cancel_offers_to_the_gone(&session, &room, &running, &mut report)?;
+    // The cancels changed the tasks, so read them again.
+    let canceled = env.session()?;
+    let joined = settle_offers(env, &canceled, &running, &mut report)?;
     let slice = session.state_of(&session.pubkey)?;
 
     let dir = running.folder(env)?;
@@ -421,7 +424,7 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     let waiting: Vec<String> = running
         .offers(&now)
         .into_iter()
-        .filter(|(task, _)| !task.is_over())
+        .filter(|(task, _)| !task.is_over() && is_live(&room, &task.peer))
         .map(|(task, node)| format!("{} for {node}", task.peer))
         .collect();
     if waiting.is_empty() {
@@ -442,6 +445,41 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     Ok(report)
 }
 
+/// Whether a peer with this nickname is in the gossip and alive. A quiet one
+/// is: it can come back.
+fn is_live(room: &Room, nickname: &str) -> bool {
+    let absent = room.meta["absent"].as_array();
+    room.peers().any(|(key, name, _)| {
+        name == nickname && !absent.is_some_and(|absent| absent.contains(&json!(key)))
+    })
+}
+
+/// Cancel each open offer to a peer that left or died: it never answers, and
+/// its place is open again.
+fn cancel_offers_to_the_gone(
+    session: &Session<'_>,
+    room: &Room,
+    running: &Running,
+    report: &mut String,
+) -> Result<()> {
+    for (task, node) in running.offers(session) {
+        if task.is_over() || is_live(room, &task.peer) {
+            continue;
+        }
+        // A daemon that cannot reach the peer can refuse. The offer does not
+        // count for its place either way, so the graph goes on.
+        match session.cancel(task) {
+            Ok(()) => writeln!(
+                report,
+                "canceled: {node} to {}, it is not in the gossip any more",
+                task.peer
+            )?,
+            Err(error) => writeln!(report, "cannot cancel {node} to {}: {error:#}", task.peer)?,
+        }
+    }
+    Ok(())
+}
+
 /// Approve each offer whose peer took its node, and ask the others again.
 /// Returns how many joined.
 fn settle_offers(
@@ -452,7 +490,8 @@ fn settle_offers(
 ) -> Result<usize> {
     let mut joined = 0;
     for (task, node) in running.offers(session) {
-        if task.is_over() || !task.review {
+        let gone = !is_live(&session.room()?, &task.peer);
+        if task.is_over() || !task.review || gone {
             continue;
         }
         let took = |room: &Room| running.is_place_taken(room, &task.peer, node);
@@ -569,6 +608,7 @@ fn offer_open_places(
             .filter(|(task, node)| {
                 *node == place.id
                     && !task.is_over()
+                    && is_live(&room, &task.peer)
                     && !running.is_place_taken(&room, &task.peer, node)
             })
             .count();

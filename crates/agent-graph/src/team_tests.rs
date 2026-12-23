@@ -50,6 +50,8 @@ struct Shared {
     members: Vec<(u32, String)>,
     /// The session keys of the peers that died.
     absent: Vec<String>,
+    /// The session keys of the absent peers that the roster still lists.
+    lingering: Vec<String>,
     /// The nicknames of the peers that went quiet.
     quiet: Vec<String>,
     meta: Map<String, Value>,
@@ -88,7 +90,9 @@ impl Shared {
     fn peers_of(&self, own: &str) -> Vec<Value> {
         (0..self.members.len())
             .map(|at| (member_key(&self.members, at), &self.members[at].1))
-            .filter(|(key, nickname)| *nickname != own && !self.absent.contains(key))
+            .filter(|(key, nickname)| {
+                *nickname != own && (!self.absent.contains(key) || self.lingering.contains(key))
+            })
             .map(|(key, nickname)| {
                 let quiet = self.quiet.contains(nickname);
                 json!({"nickname": nickname, "pubkey": key, "quiet": quiet})
@@ -950,4 +954,39 @@ fn a_graph_whose_first_place_cannot_be_taken_leaves_nothing_behind() {
     let _ = fs::remove_file(format!("{file}.tmp"));
     assert!(result.is_err());
     assert_nothing_started(&lab);
+}
+
+#[test]
+fn an_offer_to_a_peer_that_is_gone_is_canceled_and_the_place_offered_again() {
+    for (base, lingers) in [(4_100_002_500, false), (4_100_002_600, true)] {
+        let lab = Lab::new(base, &["ann", "bob", "cid", "dan"]);
+        up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+        let offers = lab.offers();
+        assert_eq!(offers[0].1, "bob");
+        lab.dies("bob");
+        if lingers {
+            let mut shared = lab.gossip.0.lock().unwrap();
+            shared.lingering.push(key("bob"));
+        }
+
+        let report = advance(&lab.env("ann")).unwrap();
+
+        assert!(report.contains("canceled: worker to bob"), "{report}");
+        assert!(report.contains("offered: worker to dan"), "{report}");
+        assert_eq!(lab.task_state(&offers[0].0), "canceled");
+    }
+}
+
+#[test]
+fn an_offer_to_a_quiet_peer_stays() {
+    let lab = Lab::new(4_100_002_700, &["ann", "bob", "cid", "dan"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let offers = lab.offers();
+    lab.goes_quiet("bob");
+
+    let report = advance(&lab.env("ann")).unwrap();
+
+    assert!(!report.contains("canceled"), "{report}");
+    assert!(!report.contains("offered"), "{report}");
+    assert_eq!(lab.task_state(&offers[0].0), "submitted");
 }
