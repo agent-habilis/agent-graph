@@ -24,14 +24,16 @@ agent-graph-core.workspace = true
 agent-graph-topology.workspace = true
 anyhow.workspace = true
 clap.workspace = true
-include_dir = "0.7"
 regex.workspace = true
-serde_json.workspace = true
-
-[build-dependencies]
-# Renders the multi-file `skills/` sources into one SKILL.md per skill. A copy
-# of agent-gossip's crate; see crates/slot-template/README.md.
-slot-template = { path = "../slot-template" }
+rmcp = { version = "3.12", features = ["server", "transport-io", "macros", "schemars"] }
+serde = { version = "1", features = ["derive"] }
+# The configs of the harnesses keep the order of their keys.
+serde_json = { workspace = true, features = ["preserve_order"] }
+tempfile = "3"
+tokio = { version = "1", features = ["rt-multi-thread"] }
+toml_edit = "0.25"
 
 [dev-dependencies]
-tempfile = "3"
+# Drives `agent-graph mcp` as a child process.
+rmcp = { version = "3.12", features = ["client", "transport-child-process"] }
+tokio = { version = "1", features = ["macros", "process"] }

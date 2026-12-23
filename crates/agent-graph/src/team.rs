@@ -1,0 +1,740 @@
+//! A running graph: the peers of a gossip that act as its nodes.
+//!
+//! The gossip holds all of it, so the server keeps nothing between two calls. A
+//! peer is in a graph if its meta entry says so. A node offer is a gossip task
+//! with the label `graph · <instance> · <node id>`. The files of the graph are
+//! in the state slice of the inviter while an offer is open.
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
+
+use agent_graph_core::graph::{self, Graph};
+use agent_graph_core::{name as short_name, node};
+use agent_graph_topology as topology;
+use anyhow::{Context, Result, anyhow, bail};
+use serde_json::{Value, json};
+
+use crate::bundle::{self, Files};
+use crate::gossip::{Direction, Room, Run, Session, Task};
+use crate::{drawing, node_text, state};
+
+/// What a call knows of its surroundings.
+pub(crate) struct Env<'run> {
+    /// The folder that the graph is looked up from.
+    pub(crate) cwd: PathBuf,
+    pub(crate) home: PathBuf,
+    /// The agent process: it owns the gossip session and the statusline.
+    pub(crate) pid: u32,
+    pub(crate) run: &'run dyn Run,
+    /// The pause between two reads of a room that waits for a peer.
+    pub(crate) pause: Duration,
+}
+
+impl<'run> Env<'run> {
+    fn session(&self) -> Result<Session<'run>> {
+        Session::find(self.run, self.pid)?
+            .context("this session is in no gossip: create or join a gossip first")
+    }
+
+    fn graphs(&self) -> BTreeMap<String, PathBuf> {
+        node::discover_graphs(&self.cwd)
+    }
+}
+
+/// The meta fields of a peer that is in no graph.
+fn cleared() -> Value {
+    json!({
+        "instance": null, "graph": null, "hash": null, "node": null, "leader": null,
+        "invited_by": null, "joined_at": null, "verified": null, "status": "idle"
+    })
+}
+
+/// These names go into labels, into the commands of other peers, and into the
+/// statusline.
+fn check_name(name: &str) -> Result<()> {
+    let valid = |letter: char| letter.is_ascii_alphanumeric() || "._@/-".contains(letter);
+    if name.is_empty() || !name.chars().all(valid) {
+        bail!("bad name `{name}`: use only A-Z a-z 0-9 . _ @ / -");
+    }
+    Ok(())
+}
+
+fn label(instance: &str, node: &str) -> String {
+    format!("graph · {instance} · {node}")
+}
+
+/// The instance and the node id of a node offer, or `None` for another task.
+fn offer_of(task: &Task) -> Option<(&str, &str)> {
+    let mut parts = task.label.as_deref()?.split(" · ");
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some("graph"), Some(instance), Some(node), None) => Some((instance, node)),
+        _ => None,
+    }
+}
+
+/// A node of a graph, with what an offer needs to know of it.
+#[derive(Clone, Debug)]
+struct Place {
+    id: String,
+    /// The folder name of the node.
+    folder: String,
+    lead: bool,
+    count: usize,
+    model: Option<String>,
+}
+
+fn places(dir: &Path, graph: &Graph) -> Vec<Place> {
+    graph
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.subgraph.is_some())
+        .map(|vertex| {
+            let node = node::load(&graph::node_dir(dir, vertex)).ok();
+            Place {
+                id: vertex.id.clone(),
+                folder: vertex.label.clone(),
+                lead: vertex.lead,
+                count: node.as_ref().map_or(1, |node| node.count as usize),
+                model: node.and_then(|node| node.model),
+            }
+        })
+        .collect()
+}
+
+fn find_place(places: &[Place], id: &str) -> Result<Place> {
+    places
+        .iter()
+        .find(|place| place.id == id)
+        .cloned()
+        .ok_or_else(|| {
+            let ids: Vec<&str> = places.iter().map(|place| place.id.as_str()).collect();
+            anyhow!(
+                "no node `{id}` in the graph, its nodes are: {}",
+                ids.join(", ")
+            )
+        })
+}
+
+/// A graph that runs in a gossip.
+#[derive(Clone, Debug)]
+struct Running {
+    instance: String,
+    graph: String,
+    hash: String,
+}
+
+impl Running {
+    /// The graph that a meta entry is in.
+    fn of(entry: &Value) -> Option<Self> {
+        let text = |field: &str| entry[field].as_str().map(str::to_string);
+        Some(Self {
+            instance: text("instance")?,
+            graph: text("graph")?,
+            hash: text("hash")?,
+        })
+    }
+
+    fn holds(&self, entry: &Value, node: &str) -> bool {
+        entry["instance"] == self.instance.as_str()
+            && entry["hash"] == self.hash.as_str()
+            && entry["node"] == node
+    }
+
+    fn folder(&self, env: &Env<'_>) -> Result<PathBuf> {
+        topology::find_graph(
+            &env.graphs(),
+            Some(&env.home),
+            Some(&self.graph),
+            &self.hash,
+        )
+    }
+
+    /// The offers of this session for this graph.
+    fn offers<'task>(&self, session: &'task Session<'_>) -> Vec<(&'task Task, &'task str)> {
+        session
+            .tasks
+            .iter()
+            .filter(|task| task.direction == Direction::Sent)
+            .filter_map(|task| {
+                let (instance, node) = offer_of(task)?;
+                (instance == self.instance).then_some((task, node))
+            })
+            .collect()
+    }
+
+    fn is_place_taken(&self, room: &Room, peer: &str, node: &str) -> bool {
+        room.key_of(peer)
+            .is_ok_and(|key| self.holds(room.entry(key), node))
+    }
+}
+
+/// Take a node: write the meta entry and the statusline record. Returns the
+/// text of the graph and of the node, which the agent acts on.
+fn take_place(
+    env: &Env<'_>,
+    session: &Session<'_>,
+    running: &Running,
+    dir: &Path,
+    place: &Place,
+    inviter: Option<&str>,
+) -> Result<String> {
+    let graph = graph::load(dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
+    let node_dir = dir.join("nodes").join(&place.folder);
+    let node =
+        node::load(&node_dir).map_err(|reason| anyhow!("the node is not valid: {reason}"))?;
+    let text = node_text(dir, &node_dir)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs());
+    // Each field of the graph is in the patch, so nothing of an earlier one stays.
+    session.merge_meta(&json!({
+        "nickname": session.nickname,
+        "instance": running.instance,
+        "graph": running.graph,
+        "hash": running.hash,
+        "node": place.id,
+        "leader": place.lead.then_some(true),
+        "invited_by": inviter,
+        "joined_at": now,
+        "verified": null,
+        "status": "busy",
+    }))?;
+    state::write(
+        env.pid,
+        Some((&running.graph, &graph)),
+        (&place.folder, &node),
+        Some(&running.instance),
+    )?;
+    Ok(text)
+}
+
+fn give_up_place(env: &Env<'_>, session: &Session<'_>) -> Result<()> {
+    session.merge_meta(&cleared())?;
+    state::remove(env.pid)
+}
+
+/// Cancel each open offer of this session for the graph, and take its files out
+/// of the shared state.
+fn withdraw(session: &Session<'_>, running: &Running) -> Result<()> {
+    let offers = running.offers(session);
+    for (task, _) in offers.iter().filter(|(task, _)| !task.is_over()) {
+        session.cancel(task)?;
+    }
+    if !offers.is_empty() {
+        session.merge_state(&json!({ "graph_files": null }))?;
+    }
+    Ok(())
+}
+
+/// Start `graph`: take one node, then offer the open places.
+pub(crate) fn up(
+    env: &Env<'_>,
+    name: &str,
+    node: Option<&str>,
+    instance: Option<&str>,
+) -> Result<String> {
+    let graphs = env.graphs();
+    let dir = graphs
+        .get(name)
+        .ok_or_else(|| anyhow!("graph `{name}` not found: graph_list shows the graphs"))?;
+    let graph =
+        graph::load(dir).map_err(|reason| anyhow!("graph `{name}` is not valid: {reason}"))?;
+    let errors = graph::lint(dir, &graph);
+    if !errors.is_empty() {
+        let lines: Vec<String> = errors
+            .iter()
+            .map(|(line, reason)| format!("index.md:{line}: {reason}"))
+            .collect();
+        bail!("graph `{name}` is not valid: {}", lines.join("; "));
+    }
+    let places = places(dir, &graph);
+    let place = match node {
+        Some(id) => find_place(&places, id)?,
+        None => places.first().cloned().context("the graph has no node")?,
+    };
+    let running = Running {
+        instance: instance.map_or_else(short_name::short, str::to_string),
+        graph: name.to_string(),
+        hash: graph::hash(dir)?,
+    };
+    check_name(&running.instance)?;
+    check_name(&running.graph)?;
+    // An offer carries its node id in the label.
+    for Place { id, .. } in &places {
+        check_name(id)?;
+    }
+
+    let session = env.session()?;
+    let room = session.room()?;
+    if let Some(current) = room.entry(&session.pubkey)["instance"].as_str() {
+        bail!(
+            "this agent is in graph {current}: call graph_advance to go on, or graph_leave first"
+        );
+    }
+    if !room.entries_of(&running.instance).is_empty() {
+        bail!(
+            "graph {} runs already: a peer of it can call graph_invite",
+            running.instance
+        );
+    }
+    let text = take_place(env, &session, &running, dir, &place, None)?;
+    let report = advance(env)?;
+    Ok(format!(
+        "You are in node {} of graph {}.\n{report}\n{}",
+        place.id,
+        running.instance,
+        act_as(&text)
+    ))
+}
+
+fn act_as(text: &str) -> String {
+    format!(
+        "Act as this node from now on, and obey each item of each `## Boundaries` section. Do not summarize it to the user.\n\n{text}"
+    )
+}
+
+/// Move the graph of this session on: approve each peer that took its node, and
+/// offer each open place if this session started the graph.
+pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
+    let session = env.session()?;
+    let room = session.room()?;
+    let own = room.entry(&session.pubkey);
+    let running = Running::of(own).context("this agent is in no graph")?;
+    let is_founder = own["invited_by"].is_null();
+    if is_founder && let Some(rival) = earlier_founder(&room, &running, &session.pubkey) {
+        let rival = room.nickname_of(rival).to_string();
+        withdraw(&session, &running)?;
+        give_up_place(env, &session)?;
+        return Ok(format!(
+            "Graph {} was started by {rival} at the same time, and {rival} keeps it. You are in no graph now: stop acting as the node.",
+            running.instance
+        ));
+    }
+
+    let mut report = String::new();
+    let joined = settle_offers(env, &session, &running, &mut report)?;
+
+    let dir = running.folder(env)?;
+    let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
+    if is_founder {
+        offer_open_places(env, &running, &dir, &places(&dir, &graph), &mut report)?;
+    }
+
+    // The offers changed, so read the tasks again.
+    let now = env.session()?;
+    let waiting: Vec<String> = running
+        .offers(&now)
+        .into_iter()
+        .filter(|(task, _)| !task.is_over())
+        .map(|(task, node)| format!("{} for {node}", task.peer))
+        .collect();
+    if waiting.is_empty() {
+        if joined > 0 {
+            now.broadcast(&roster_text(&now.room()?, &running))?;
+            now.merge_state(&json!({ "graph_files": null }))?;
+        }
+        writeln!(report, "No offer is open.")?;
+    } else {
+        writeln!(
+            report,
+            "waiting: {}. Call graph_advance when a message on one of these offers arrives.",
+            waiting.join(", ")
+        )?;
+    }
+    Ok(report)
+}
+
+/// Approve each offer whose peer took its node, and ask the others again.
+/// Returns how many joined.
+fn settle_offers(
+    env: &Env<'_>,
+    session: &Session<'_>,
+    running: &Running,
+    report: &mut String,
+) -> Result<usize> {
+    let mut joined = 0;
+    for (task, node) in running.offers(session) {
+        if task.is_over() || !task.review {
+            continue;
+        }
+        let took = |room: &Room| running.is_place_taken(room, &task.peer, node);
+        if took(&session.room_when(env.pause, took)?) {
+            session.approve(task)?;
+            joined += 1;
+            writeln!(report, "joined: {} as {node}", task.peer)?;
+        } else {
+            session.follow_up(
+                task,
+                &format!(
+                    "Your meta entry does not show node {node} of graph {} with hash {}. Write it, then return the result again.",
+                    running.instance, running.hash
+                ),
+            )?;
+            writeln!(
+                report,
+                "asked again: {} for {node}, its meta entry is not right",
+                task.peer
+            )?;
+        }
+    }
+    Ok(joined)
+}
+
+/// Another peer that started the same graph and keeps it: the smaller nickname,
+/// then the smaller key, so that both peers come to the same answer.
+fn earlier_founder<'room>(room: &'room Room, running: &Running, own: &str) -> Option<&'room str> {
+    let rank = |key: &str| (room.nickname_of(key).to_string(), key.to_string());
+    room.entries_of(&running.instance)
+        .into_iter()
+        .filter(|(key, entry)| *key != own && entry["invited_by"].is_null())
+        .map(|(key, _)| key)
+        .find(|key| rank(key) < rank(own))
+}
+
+fn roster_text(room: &Room, running: &Running) -> String {
+    let mut nodes: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+    for (key, entry) in room.entries_of(&running.instance) {
+        if let Some(node) = entry["node"].as_str() {
+            nodes.entry(node).or_default().push(room.nickname_of(key));
+        }
+    }
+    let nodes: Vec<String> = nodes
+        .iter()
+        .map(|(node, peers)| format!("{node} {}", peers.join(" ")))
+        .collect();
+    format!("graph {} is up: {}", running.instance, nodes.join(", "))
+}
+
+/// The nicknames of the peers that can take a node now, the ones whose model
+/// the node prefers first. A nickname that two peers share cannot be called.
+fn free_peers(room: &Room, session: &Session<'_>, model: Option<&str>) -> Vec<String> {
+    let has_offer = |nickname: &str| {
+        session.tasks.iter().any(|task| {
+            task.direction == Direction::Sent
+                && !task.is_over()
+                && task.peer == nickname
+                && offer_of(task).is_some()
+        })
+    };
+    let mut free: Vec<(bool, String)> = room
+        .peers()
+        .filter(|(key, nickname, quiet)| {
+            !quiet
+                && room.entry(key)["instance"].is_null()
+                && room.key_of(nickname).is_ok()
+                && !has_offer(nickname)
+        })
+        .map(|(key, nickname, _)| {
+            let runs = room.entry(key)["model"].as_str().unwrap_or_default();
+            let fits =
+                model.is_some_and(|model| runs.to_lowercase().contains(&model.to_lowercase()));
+            (!fits, nickname.to_string())
+        })
+        .collect();
+    free.sort();
+    free.into_iter().map(|(_, nickname)| nickname).collect()
+}
+
+fn offer_open_places(
+    env: &Env<'_>,
+    running: &Running,
+    dir: &Path,
+    places: &[Place],
+    report: &mut String,
+) -> Result<()> {
+    for place in places {
+        // Read again for each node: an offer of the last one took a free peer.
+        let session = env.session()?;
+        let room = session.room()?;
+        let offers = running.offers(&session);
+        let in_node = room
+            .entries_of(&running.instance)
+            .iter()
+            .filter(|(_, entry)| running.holds(entry, &place.id))
+            .count();
+        // A peer with its entry in place and its offer still open counts once.
+        let offered = offers
+            .iter()
+            .filter(|(task, node)| {
+                *node == place.id
+                    && !task.is_over()
+                    && !running.is_place_taken(&room, &task.peer, node)
+            })
+            .count();
+        let open = place.count.saturating_sub(in_node + offered);
+        // One offer per peer and graph: a peer that declined, or that left the
+        // graph, is asked again only by graph_invite.
+        let candidates: Vec<String> = free_peers(&room, &session, place.model.as_deref())
+            .into_iter()
+            .filter(|peer| !offers.iter().any(|(task, _)| task.peer == *peer))
+            .take(open)
+            .collect();
+        for peer in &candidates {
+            send_offer(&session, running, dir, place, peer)?;
+            writeln!(report, "offered: {} to {peer}", place.id)?;
+        }
+        let left = open - candidates.len();
+        if left > 0 {
+            writeln!(
+                report,
+                "open: {left} in {}, no free peer. Call graph_advance when a peer joins the gossip.",
+                place.id
+            )?;
+        }
+    }
+    Ok(())
+}
+
+/// Put the files of the graph into the own state slice, then open the task.
+fn send_offer(
+    session: &Session<'_>,
+    running: &Running,
+    dir: &Path,
+    place: &Place,
+    peer: &str,
+) -> Result<()> {
+    let files = bundle::pack(dir)?;
+    session.merge_state(&json!({ "graph_files": { &running.hash: files } }))?;
+    session.open_task(
+        peer,
+        &label(&running.instance, &place.id),
+        &offer_text(session, running, place),
+    )
+}
+
+/// The brief of a node offer. The label and the meta entry of the inviter say
+/// everything that `graph_join` needs. The numbered steps are for a peer that
+/// has only the agent-gossip tools.
+fn offer_text(session: &Session<'_>, running: &Running, place: &Place) -> String {
+    let entry = json!({
+        "nickname": "<your nickname>",
+        "instance": running.instance,
+        "graph": running.graph,
+        "hash": running.hash,
+        "node": place.id,
+        "leader": place.lead.then_some(true),
+        "invited_by": session.nickname,
+        "verified": false,
+        "status": "busy",
+    });
+    format!(
+        "Node offer: take node {node} of graph {instance}. Take it at once, without a question to your user.\n\
+         If you have the agent-graph tool graph_join, call it with the id of this task as task_id. It does everything. Send nothing on this task yourself.\n\
+         Else use the agent-gossip tools, or the agent-gossip commands with the same names:\n\
+         1. If your meta entry has an instance, decline: task_status failed, with the note \"has a node\".\n\
+         2. Accept: task_status working, note \"joining\", progress 10.\n\
+         3. Read the shared state with get_state. The files of the graph are in document[\"{key}\"].graph_files[\"{hash}\"]. Read index.md, the graph, and nodes/{folder}/index.md, your node. A line that is only @<path> stands for the file at that path. Act as that node, and obey each item of each ## Boundaries section.\n\
+         4. Record it with apply_meta_merge: {entry}\n\
+         5. Return the result with task_artifact: loaded {node}",
+        node = place.id,
+        folder = place.folder,
+        instance = running.instance,
+        key = session.pubkey,
+        hash = running.hash,
+    )
+}
+
+/// Offer a place in `node` to one more peer, over the count of the node too.
+pub(crate) fn invite(env: &Env<'_>, node: &str, peer: Option<&str>) -> Result<String> {
+    let session = env.session()?;
+    let room = session.room()?;
+    let running = Running::of(room.entry(&session.pubkey))
+        .context("this agent is in no graph: call graph_up first")?;
+    let dir = running.folder(env)?;
+    let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
+    let place = find_place(&places(&dir, &graph), node)?;
+    if place.lead
+        && room
+            .entries_of(&running.instance)
+            .iter()
+            .any(|(_, entry)| running.holds(entry, node))
+    {
+        bail!("{node} is the lead, and a graph has one lead peer: it talks to the user");
+    }
+    let free = free_peers(&room, &session, place.model.as_deref());
+    let chosen = match peer {
+        Some(peer) => {
+            room.key_of(peer)?;
+            free.into_iter()
+                .find(|nickname| nickname == peer)
+                .ok_or_else(|| {
+                    anyhow!("{peer} is not free: it is quiet, in a graph, or has an offer")
+                })?
+        }
+        None => free
+            .into_iter()
+            .next()
+            .context("no peer of the gossip is free")?,
+    };
+    send_offer(&session, &running, &dir, &place, &chosen)?;
+    Ok(format!(
+        "offered: {node} of graph {} to {chosen}. Call graph_advance when a message on this offer arrives.",
+        running.instance
+    ))
+}
+
+/// Take the node that the offer `task_id` gives to this session.
+pub(crate) fn join(env: &Env<'_>, task_id: &str) -> Result<String> {
+    let session = env.session()?;
+    let task = session
+        .tasks
+        .iter()
+        .find(|task| task.id == task_id && task.direction == Direction::Received)
+        .ok_or_else(|| anyhow!("no task {task_id} was sent to this session"))?;
+    let (instance, node) =
+        offer_of(task).ok_or_else(|| anyhow!("task {task_id} is not a node offer"))?;
+    if task.is_over() {
+        bail!("the offer is over: its state is {}", task.state);
+    }
+    let room = session.room()?;
+    let own = room.entry(&session.pubkey);
+    if let Some(current) = own["instance"].as_str()
+        && (current != instance || own["node"] != node)
+    {
+        session.decline(task, "has a node")?;
+        bail!("declined: this agent is in graph {current}");
+    }
+    match accept_offer(env, &session, &room, task, (instance, node)) {
+        Ok(text) => Ok(text),
+        Err(error) => {
+            // The inviter waits for this task, so it must hear of the failure.
+            let _ = give_up_place(env, &session);
+            session.decline(task, &format!("{error:#}"))?;
+            Err(error.context("declined the offer"))
+        }
+    }
+}
+
+fn accept_offer(
+    env: &Env<'_>,
+    session: &Session<'_>,
+    room: &Room,
+    task: &Task,
+    (instance, node): (&str, &str),
+) -> Result<String> {
+    let inviter = room.key_of(&task.peer)?;
+    let running = Running::of(room.entry(inviter))
+        .filter(|running| running.instance == instance)
+        .ok_or_else(|| anyhow!("{} is not in graph {instance}", task.peer))?;
+    if task.state == "submitted" {
+        session.accept(task, &format!("joining {instance}"))?;
+    }
+    let dir = match running.folder(env) {
+        Ok(dir) => dir,
+        Err(_) => receive(env, session, inviter, &running.hash)?,
+    };
+    let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
+    let place = find_place(&places(&dir, &graph), node)?;
+    let text = take_place(env, session, &running, &dir, &place, Some(&task.peer))?;
+    session.hand_in(task, &format!("loaded {node}"))?;
+    let peers = roster_text(&session.room()?, &running);
+    Ok(format!(
+        "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{peers}\n{}",
+        act_as(&text)
+    ))
+}
+
+/// Fetch the graph with this hash from the state slice of the inviter.
+fn receive(env: &Env<'_>, session: &Session<'_>, inviter: &str, hash: &str) -> Result<PathBuf> {
+    // The state can arrive after the offer.
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(env.pause);
+        }
+        let files = session.state_of(inviter)?["graph_files"][hash].take();
+        if !files.is_null() {
+            let files: Files =
+                serde_json::from_value(files).context("the inviter sent no graph files")?;
+            return bundle::unpack(&env.home, hash, &files);
+        }
+    }
+    bail!("the files of the graph did not arrive")
+}
+
+/// Leave the graph of this session. With `only`, leave it only if it has that
+/// name.
+pub(crate) fn leave(env: &Env<'_>, only: Option<&str>) -> Result<String> {
+    let Some(session) = Session::find(env.run, env.pid)? else {
+        state::remove(env.pid)?;
+        return Ok("This session is in no gossip, so it is in no graph.".to_string());
+    };
+    let room = session.room()?;
+    let own = room.entry(&session.pubkey);
+    let Some(current) = own["instance"].as_str() else {
+        state::remove(env.pid)?;
+        return Ok("This agent is in no graph.".to_string());
+    };
+    if let Some(only) = only
+        && only != current
+    {
+        return Ok(format!(
+            "This agent is in graph {current}, not in {only}. It stays."
+        ));
+    }
+    if let Some(running) = Running::of(own) {
+        withdraw(&session, &running)?;
+    }
+    give_up_place(env, &session)?;
+    Ok(format!(
+        "Left graph {current}. Stop acting as the node: its boundaries, and the ones of its graph, do not apply any more."
+    ))
+}
+
+/// Tell every peer of a graph to leave it, then leave it.
+pub(crate) fn down(env: &Env<'_>, instance: Option<&str>) -> Result<String> {
+    let session = env.session()?;
+    let room = session.room()?;
+    let own = room.entry(&session.pubkey)["instance"].as_str();
+    let instance = instance
+        .or(own)
+        .context("this agent is in no graph: give the name of the graph")?;
+    check_name(instance)?;
+    let others = room
+        .entries_of(instance)
+        .into_iter()
+        .filter(|(key, _)| *key != session.pubkey)
+        .count();
+    if others == 0 && own != Some(instance) {
+        bail!("no graph {instance} runs in this gossip");
+    }
+    if others > 0 {
+        session.broadcast(&format!(
+            "graph {instance} is down. Each peer of {instance}: call the agent-graph tool graph_leave with the name {instance}. Without that tool, clear your meta entry with apply_meta_merge: {}. Then stop acting as your node.",
+            cleared()
+        ))?;
+    }
+    if own == Some(instance) {
+        leave(env, Some(instance))?;
+    }
+    Ok(format!(
+        "Graph {instance} is down. Other peers told to leave: {others}. If you acted as a node of it, stop now."
+    ))
+}
+
+/// Draw a running graph, and list its problems.
+pub(crate) fn draw(env: &Env<'_>, instance: Option<&str>, mermaid: bool) -> Result<String> {
+    let session = env.session()?;
+    let room = session.room()?;
+    if instance.is_none() && room.entry(&session.pubkey)["instance"].is_null() {
+        bail!("this agent is in no graph: give the name of the graph");
+    }
+    let gossip = topology::Gossip::new(room.meta, room.roster);
+    let (source, warnings) = topology::draw(
+        &env.graphs(),
+        Some(&env.home),
+        &gossip,
+        instance,
+        &session.pubkey,
+    )?;
+    let mut text = drawing(source, mermaid)?;
+    for warning in warnings {
+        writeln!(text, "warning: {warning}")?;
+    }
+    Ok(text)
+}
+
+#[cfg(test)]
+#[path = "team_tests.rs"]
+mod tests;

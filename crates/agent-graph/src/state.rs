@@ -30,6 +30,7 @@ pub(crate) fn write(
         insert(&mut state, "graph", title, graph.icon.as_deref());
     }
     insert(&mut state, "node", node.0, node.1.icon.as_deref());
+    state.sort_keys();
     let dir = PathBuf::from(DIR);
     fs::create_dir_all(&dir)?;
     let path = dir.join(format!("{pid}.json"));

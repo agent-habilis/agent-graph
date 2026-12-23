@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
 
 use agent_graph_core::graph::{self, Graph};
 use agent_graph_core::node;
@@ -37,12 +37,15 @@ impl Gossip {
             }
             Ok(value)
         };
-        let mut gossip = Self {
-            meta: read(meta)?,
-            roster: read(roster)?,
-        };
+        Ok(Self::new(read(meta)?, read(roster)?))
+    }
+
+    /// The documents as values: the output of `meta get` and of `peers`.
+    #[must_use]
+    pub fn new(meta: Value, roster: Value) -> Self {
+        let mut gossip = Self { meta, roster };
         gossip.name_entries_from_roster();
-        Ok(gossip)
+        gossip
     }
 
     /// Set the nickname of each entry to the one of the roster row with its
@@ -110,7 +113,7 @@ fn nick<'a>(key: &'a str, entry: &'a Value) -> &'a str {
 type Placed<'a> = BTreeMap<&'a str, Vec<(&'a str, &'a Value)>>;
 
 /// Draw the graph `instance`, or the graph of `me`, as a Mermaid flowchart.
-/// `me` is the session key of this agent.
+/// `me` is the session key of this agent. `home` holds the received graphs.
 /// Also return one warning per problem, sorted.
 ///
 /// # Errors
@@ -119,6 +122,7 @@ type Placed<'a> = BTreeMap<&'a str, Vec<(&'a str, &'a Value)>>;
 /// graph has that hash.
 pub fn draw(
     graphs: &BTreeMap<String, PathBuf>,
+    home: Option<&Path>,
     gossip: &Gossip,
     instance: Option<&str>,
     me: &str,
@@ -139,7 +143,7 @@ pub fn draw(
         .iter()
         .find(|(_, entry)| entry["hash"] == hash)
         .and_then(|(_, entry)| entry["graph"].as_str());
-    let dir = find_graph(graphs, name, hash)?;
+    let dir = find_graph(graphs, home, name, hash)?;
     let graph =
         graph::load(&dir).map_err(|reason| anyhow!("graph {hash} is not valid: {reason}"))?;
     Ok(render(&dir, &graph, gossip, instance, hash, &entries, me))
@@ -178,14 +182,18 @@ fn graph_hash<'a>(entries: &[(&str, &'a Value)], me: &str, instance: &str) -> Re
 }
 
 /// The graph folder with this hash: a graph that the cwd sees, else a
-/// graph that a peer received in `~/.agent-graph/graphs/<hash>`.
-fn find_graph(
+/// graph that a peer received in `<home>/.agent-graph/graphs/<hash>`.
+///
+/// # Errors
+///
+/// Fails when no graph has this hash. `name` is only for the message.
+pub fn find_graph(
     graphs: &BTreeMap<String, PathBuf>,
+    home: Option<&Path>,
     name: Option<&str>,
     hash: &str,
 ) -> Result<PathBuf> {
-    let received =
-        env::var_os("HOME").map(|home| PathBuf::from(home).join(".agent-graph/graphs").join(hash));
+    let received = home.map(|home| home.join(".agent-graph/graphs").join(hash));
     if let Some(dir) = graphs
         .values()
         .chain(&received)

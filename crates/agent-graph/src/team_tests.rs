@@ -1,0 +1,544 @@
+use std::fs;
+use std::sync::Mutex;
+
+use serde_json::Map;
+use tempfile::TempDir;
+
+use super::*;
+
+const GRAPH: &str = r#"---
+type: Graph
+description: d
+scope: branch
+---
+
+GRAPH TEXT
+
+```mermaid
+flowchart LR
+  subgraph squad
+    lead(("lead")):::lead
+    worker(("worker"))
+    lead assign@-->|"assign a part"| worker
+  end
+```
+
+## Edges
+
+### assign
+
+Give a part.
+"#;
+
+#[derive(Debug)]
+struct FakeTask {
+    id: String,
+    from: String,
+    to: String,
+    label: String,
+    text: String,
+    state: String,
+    review: bool,
+    notes: Vec<String>,
+}
+
+#[derive(Debug, Default)]
+struct Shared {
+    /// (pid, nickname) of each member. The session key is `key-<nickname>`.
+    members: Vec<(u32, String)>,
+    meta: Map<String, Value>,
+    state: Map<String, Value>,
+    tasks: Vec<FakeTask>,
+    broadcasts: Vec<String>,
+}
+
+/// An `agent-gossip` with every peer of one gossip in memory.
+#[derive(Debug, Default)]
+struct FakeGossip(Mutex<Shared>);
+
+fn key(nickname: &str) -> String {
+    format!("key-{nickname}")
+}
+
+fn patch(document: &mut Map<String, Value>, key: String, patch: &str) {
+    let patch: Map<String, Value> = serde_json::from_str(patch).unwrap();
+    let entry = document.entry(key).or_insert_with(|| json!({}));
+    for (field, value) in patch {
+        if value.is_null() {
+            entry.as_object_mut().unwrap().remove(&field);
+        } else {
+            entry[field] = value;
+        }
+    }
+}
+
+impl Run for FakeGossip {
+    fn run(&self, args: &[&str]) -> Result<String> {
+        let mut room = self.0.lock().unwrap();
+        let flag = |name: &str| {
+            let at = args.iter().position(|arg| *arg == name)?;
+            args.get(at + 1).copied()
+        };
+        let own = flag("--nickname").unwrap_or_default().to_string();
+        let text = flag("--text").unwrap_or_default().to_string();
+        let task_id = flag("--task-id");
+        let out = match (args[0], args[1]) {
+            ("session", _) => {
+                let pid: u32 = flag("--session-pid").unwrap().parse()?;
+                let sessions: Vec<Value> = room
+                    .members
+                    .iter()
+                    .filter(|(owner, _)| *owner == pid)
+                    .map(|(_, nickname)| {
+                        let tasks: Vec<Value> = room
+                            .tasks
+                            .iter()
+                            .filter(|task| task.from == *nickname || task.to == *nickname)
+                            .map(|task| {
+                                let sent = task.from == *nickname;
+                                json!({
+                                    "id": task.id, "label": task.label, "state": task.state,
+                                    "review": task.review,
+                                    "direction": if sent { "sent" } else { "received" },
+                                    "peer": if sent { &task.to } else { &task.from },
+                                })
+                            })
+                            .collect();
+                        json!({"gossip": "g", "nickname": nickname, "pubkey": key(nickname), "tasks": tasks})
+                    })
+                    .collect();
+                json!({"ok": true, "sessions": sessions})
+            }
+            ("peers", _) => {
+                let rows: Vec<Value> = room
+                    .members
+                    .iter()
+                    .filter(|(_, nickname)| *nickname != own)
+                    .map(|(_, nickname)| json!({"nickname": nickname, "pubkey": key(nickname), "quiet": false}))
+                    .collect();
+                json!({"ok": true, "peers": rows})
+            }
+            ("meta", "get") => json!({"ok": true, "document": room.meta, "absent": []}),
+            ("state", "get") => json!({"ok": true, "document": room.state}),
+            ("meta", "merge") => {
+                patch(&mut room.meta, key(&own), flag("--merge").unwrap());
+                json!({"ok": true})
+            }
+            ("state", "merge") => {
+                patch(&mut room.state, key(&own), flag("--merge").unwrap());
+                json!({"ok": true})
+            }
+            ("a2a", "broadcast") => {
+                room.broadcasts.push(text);
+                json!({"ok": true})
+            }
+            ("a2a", "call") if task_id.is_none() => {
+                let id = format!("task-{}", room.tasks.len());
+                room.tasks.push(FakeTask {
+                    id,
+                    from: own,
+                    to: flag("--to").unwrap().to_string(),
+                    label: flag("--label").unwrap().to_string(),
+                    text,
+                    state: "submitted".to_string(),
+                    review: false,
+                    notes: Vec::new(),
+                });
+                json!({"result": {}})
+            }
+            ("a2a", verb) => {
+                let task = room
+                    .tasks
+                    .iter_mut()
+                    .find(|task| Some(task.id.as_str()) == task_id)
+                    .unwrap();
+                task.notes.push(text);
+                task.review = verb == "artifact";
+                task.state = match verb {
+                    "artifact" => "input-required",
+                    "status" => flag("--state").unwrap(),
+                    _ if args.contains(&"--approve") => "completed",
+                    _ if args.contains(&"CancelTask") => "canceled",
+                    _ => "working",
+                }
+                .to_string();
+                json!({"result": {}})
+            }
+            other => panic!("unknown command {other:?}"),
+        };
+        Ok(out.to_string())
+    }
+}
+
+/// A gossip, a project with the graph `squad` (1 lead, 2 workers), and a home
+/// folder per peer, as if each peer were on its own machine.
+struct Lab {
+    tmp: TempDir,
+    gossip: FakeGossip,
+}
+
+impl Lab {
+    /// The first peer has the project. The pids are above the ones that macOS
+    /// and Linux give, so no statusline of a real agent changes.
+    fn new(base: u32, nicknames: &[&str]) -> Self {
+        let tmp = TempDir::new().unwrap();
+        let graph = tmp.path().join("project/.agent-graph/graphs/squad");
+        for (file, text) in [
+            ("index.md", GRAPH),
+            (
+                "nodes/lead/index.md",
+                "---\ntype: Node\ndescription: l\n---\nLEAD TEXT\n",
+            ),
+            (
+                "nodes/worker/index.md",
+                "---\ntype: Node\ndescription: w\ncount: 2\nmodel: sonnet\n---\nWORKER TEXT\n",
+            ),
+        ] {
+            let path = graph.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        let lab = Self {
+            tmp,
+            gossip: FakeGossip::default(),
+        };
+        for (pid, nickname) in (base..).zip(nicknames) {
+            lab.gossip
+                .0
+                .lock()
+                .unwrap()
+                .members
+                .push((pid, (*nickname).to_string()));
+        }
+        lab
+    }
+
+    fn env(&self, nickname: &str) -> Env<'_> {
+        let shared = self.gossip.0.lock().unwrap();
+        let (pid, _) = shared
+            .members
+            .iter()
+            .find(|(_, name)| name == nickname)
+            .unwrap();
+        let home = self.tmp.path().join("home").join(nickname);
+        let project = self.tmp.path().join("project");
+        fs::create_dir_all(&home).unwrap();
+        Env {
+            cwd: if *nickname == shared.members[0].1 {
+                project
+            } else {
+                home.clone()
+            },
+            home,
+            pid: *pid,
+            run: &self.gossip,
+            pause: Duration::ZERO,
+        }
+    }
+
+    /// The offers that no peer answered, as (task id, peer).
+    fn offers(&self) -> Vec<(String, String)> {
+        let shared = self.gossip.0.lock().unwrap();
+        shared
+            .tasks
+            .iter()
+            .filter(|task| task.state == "submitted")
+            .map(|task| (task.id.clone(), task.to.clone()))
+            .collect()
+    }
+
+    fn entry(&self, nickname: &str) -> Value {
+        self.gossip
+            .0
+            .lock()
+            .unwrap()
+            .meta
+            .get(&key(nickname))
+            .cloned()
+            .unwrap_or_default()
+    }
+
+    fn set_meta(&self, nickname: &str, text: &str) {
+        patch(&mut self.gossip.0.lock().unwrap().meta, key(nickname), text);
+    }
+
+    fn task_state(&self, id: &str) -> String {
+        let shared = self.gossip.0.lock().unwrap();
+        shared
+            .tasks
+            .iter()
+            .find(|task| task.id == id)
+            .unwrap()
+            .state
+            .clone()
+    }
+}
+
+impl Drop for Lab {
+    fn drop(&mut self) {
+        for (pid, _) in &self.gossip.0.lock().unwrap().members {
+            let _ = state::remove(*pid);
+        }
+    }
+}
+
+#[test]
+fn a_graph_fills_over_the_gossip_and_goes_down() {
+    let lab = Lab::new(4_100_000_000, &["ann", "bob", "cid"]);
+
+    let report = up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    assert!(
+        report.contains("GRAPH TEXT") && report.contains("LEAD TEXT"),
+        "{report}"
+    );
+    assert!(!report.contains("WORKER TEXT"), "{report}");
+    let ann = lab.entry("ann");
+    assert_eq!(
+        (&ann["instance"], &ann["node"]),
+        (&json!("s1"), &json!("lead"))
+    );
+    assert_eq!(ann["leader"], true);
+    assert_eq!(ann["invited_by"], Value::Null, "the founder has no inviter");
+    let offers = lab.offers();
+    assert_eq!(offers.len(), 2);
+
+    for (id, peer) in &offers {
+        // The home of the peer has no graph: the files come through the state.
+        let text = join(&lab.env(peer), id).unwrap();
+        assert!(
+            text.contains("GRAPH TEXT") && text.contains("WORKER TEXT"),
+            "{text}"
+        );
+        let entry = lab.entry(peer);
+        assert_eq!(entry["hash"], ann["hash"]);
+        assert_eq!(entry["invited_by"], "ann");
+        assert_eq!(entry["verified"], Value::Null, "the peer checked the hash");
+        assert_eq!(entry["leader"], Value::Null);
+    }
+
+    let settled = advance(&lab.env("ann")).unwrap();
+    assert!(settled.contains("No offer is open."), "{settled}");
+    assert!(
+        offers
+            .iter()
+            .all(|(id, _)| lab.task_state(id) == "completed")
+    );
+    {
+        let shared = lab.gossip.0.lock().unwrap();
+        assert_eq!(
+            shared.broadcasts,
+            ["graph s1 is up: lead ann, worker bob cid"]
+        );
+        assert_eq!(shared.state[&key("ann")], json!({}), "the files are gone");
+    }
+    let drawing = draw(&lab.env("bob"), None, false).unwrap();
+    assert!(
+        drawing.contains("cid") && !drawing.contains("warning:"),
+        "{drawing}"
+    );
+
+    down(&lab.env("ann"), None).unwrap();
+    assert_eq!(lab.entry("ann")["instance"], Value::Null);
+    let told = lab
+        .gossip
+        .0
+        .lock()
+        .unwrap()
+        .broadcasts
+        .last()
+        .unwrap()
+        .clone();
+    assert!(told.starts_with("graph s1 is down."), "{told}");
+    leave(&lab.env("bob"), Some("other")).unwrap();
+    assert_eq!(
+        lab.entry("bob")["instance"],
+        "s1",
+        "another graph went down"
+    );
+    leave(&lab.env("bob"), Some("s1")).unwrap();
+    assert_eq!(lab.entry("bob")["instance"], Value::Null);
+}
+
+#[test]
+fn a_node_goes_first_to_a_peer_with_its_model_and_once_to_each_peer() {
+    let lab = Lab::new(4_100_000_100, &["ann", "bob", "cid", "dan"]);
+    lab.set_meta("dan", r#"{"model": "Claude Sonnet 5.6"}"#);
+
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let offers = lab.offers();
+    let peers: Vec<&str> = offers.iter().map(|(_, peer)| peer.as_str()).collect();
+    assert_eq!(peers, ["dan", "bob"]);
+
+    // A peer that already has a graph declines, and the place goes to the next.
+    lab.set_meta("bob", r#"{"instance": "other", "node": "x"}"#);
+    let error = join(&lab.env("bob"), &offers[1].0).unwrap_err();
+    assert!(error.to_string().contains("in graph other"), "{error}");
+    assert_eq!(lab.task_state(&offers[1].0), "failed");
+    assert_eq!(lab.entry("bob")["instance"], "other", "its place stays");
+    lab.set_meta("bob", r#"{"instance": null, "node": null}"#);
+
+    let report = advance(&lab.env("ann")).unwrap();
+    assert!(report.contains("offered: worker to cid"), "{report}");
+    let again = advance(&lab.env("ann")).unwrap();
+    assert!(
+        !again.contains("offered"),
+        "nothing is offered twice: {again}"
+    );
+    let count = lab.gossip.0.lock().unwrap().tasks.len();
+    assert_eq!(count, 3);
+}
+
+#[test]
+fn an_offer_with_no_right_meta_entry_is_not_approved() {
+    let lab = Lab::new(4_100_000_200, &["ann", "bob"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    lab.gossip
+        .run(&[
+            "a2a",
+            "artifact",
+            "--nickname",
+            "bob",
+            "--task-id",
+            &id,
+            "--text",
+            "loaded worker",
+        ])
+        .unwrap();
+
+    let report = advance(&lab.env("ann")).unwrap();
+
+    assert!(report.contains("asked again: bob"), "{report}");
+    assert_eq!(lab.task_state(&id), "working");
+}
+
+#[test]
+fn a_peer_with_only_gossip_tools_can_follow_the_brief() {
+    let lab = Lab::new(4_100_000_300, &["ann", "bob"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    let (text, state) = {
+        let shared = lab.gossip.0.lock().unwrap();
+        (
+            shared.tasks[0].text.clone(),
+            Value::Object(shared.state.clone()),
+        )
+    };
+    let quoted: Vec<&str> = text.split('"').collect();
+    let at = quoted
+        .iter()
+        .position(|part| part.ends_with("document["))
+        .unwrap();
+    let (slice, hash) = (quoted[at + 1], quoted[at + 3]);
+    let files = &state[slice]["graph_files"][hash];
+    assert!(files["index.md"].as_str().unwrap().contains("GRAPH TEXT"));
+    assert!(
+        files["nodes/worker/index.md"]
+            .as_str()
+            .unwrap()
+            .contains("WORKER TEXT")
+    );
+
+    let entry = text
+        .split("apply_meta_merge: ")
+        .nth(1)
+        .unwrap()
+        .lines()
+        .next()
+        .unwrap();
+    lab.set_meta("bob", entry);
+    lab.gossip
+        .run(&[
+            "a2a",
+            "artifact",
+            "--nickname",
+            "bob",
+            "--task-id",
+            &id,
+            "--text",
+            "loaded worker",
+        ])
+        .unwrap();
+    let report = advance(&lab.env("ann")).unwrap();
+    assert!(report.contains("joined: bob as worker"), "{report}");
+    assert_eq!(lab.entry("bob")["verified"], false);
+}
+
+#[test]
+fn a_join_that_fails_declines_the_offer() {
+    let lab = Lab::new(4_100_000_400, &["ann", "bob"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    let hash = lab.entry("ann")["hash"].as_str().unwrap().to_string();
+    let forged = json!({ "graph_files": { hash: { "index.md": "forged" } } });
+    lab.gossip
+        .run(&[
+            "state",
+            "merge",
+            "--nickname",
+            "ann",
+            "--merge",
+            &forged.to_string(),
+        ])
+        .unwrap();
+
+    let error = format!("{:#}", join(&lab.env("bob"), &id).unwrap_err());
+
+    assert!(error.contains("do not have the hash"), "{error}");
+    assert_eq!(lab.task_state(&id), "failed");
+    assert_eq!(lab.entry("bob")["instance"], Value::Null);
+}
+
+#[test]
+fn the_smaller_nickname_keeps_a_graph_that_two_peers_start() {
+    let lab = Lab::new(4_100_000_500, &["zed", "bob"]);
+    up(&lab.env("zed"), "squad", None, Some("s1")).unwrap();
+    let hash = lab.entry("zed")["hash"].clone();
+    let rival = json!({"instance": "s1", "graph": "squad", "hash": hash, "node": "lead"});
+    lab.set_meta("bob", &rival.to_string());
+
+    let report = advance(&lab.env("zed")).unwrap();
+
+    assert!(report.contains("bob keeps it"), "{report}");
+    assert_eq!(lab.entry("zed")["instance"], Value::Null);
+    assert_eq!(lab.task_state("task-0"), "canceled");
+}
+
+#[test]
+fn any_peer_can_invite_over_the_count_but_not_a_second_lead() {
+    let lab = Lab::new(4_100_000_600, &["ann", "bob", "cid", "dan"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    for (id, peer) in lab.offers() {
+        join(&lab.env(&peer), &id).unwrap();
+    }
+    advance(&lab.env("ann")).unwrap();
+
+    assert!(invite(&lab.env("bob"), "lead", None).is_err());
+    assert!(
+        invite(&lab.env("bob"), "nope", None)
+            .unwrap_err()
+            .to_string()
+            .contains("lead, worker")
+    );
+    assert!(
+        invite(&lab.env("bob"), "worker", Some("cid")).is_err(),
+        "cid has a node"
+    );
+    invite(&lab.env("bob"), "worker", Some("dan")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    join(&lab.env("dan"), &id).unwrap();
+    let report = advance(&lab.env("bob")).unwrap();
+    assert!(report.contains("joined: dan as worker"), "{report}");
+    assert_eq!(lab.entry("dan")["invited_by"], "bob");
+}
+
+#[test]
+fn a_graph_does_not_start_twice_or_with_a_bad_name() {
+    let lab = Lab::new(4_100_000_700, &["ann", "bob"]);
+    let bad = up(&lab.env("ann"), "squad", None, Some("a b")).unwrap_err();
+    assert!(bad.to_string().contains("bad name"), "{bad}");
+    assert_eq!(lab.entry("ann"), Value::Null);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let again = up(&lab.env("ann"), "squad", None, Some("s2")).unwrap_err();
+    assert!(again.to_string().contains("graph_leave first"), "{again}");
+}

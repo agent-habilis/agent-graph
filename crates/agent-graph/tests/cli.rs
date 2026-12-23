@@ -576,8 +576,8 @@ fn node_up_records_a_standalone_node_without_a_graph() {
     let name = value.as_object_mut().unwrap().remove("name").unwrap();
     assert!(is_short_hash(name.as_str().unwrap()), "{state}");
     assert_eq!(
-        value.to_string(),
-        "{\"node\":\"solo\",\"node_icon\":\"S\",\"pid\":4000006}"
+        value,
+        serde_json::json!({"node": "solo", "node_icon": "S", "pid": 4_000_006})
     );
 }
 
