@@ -323,6 +323,38 @@ impl Lab {
     }
 }
 
+impl Lab {
+    /// A call of `from` that opens a task to `to`, past the checks of the graph
+    /// tools. Returns the task id.
+    fn call(&self, from: &str, to: &str, label: &str) -> String {
+        let args = [
+            "a2a",
+            "call",
+            "--nickname",
+            from,
+            "--to",
+            to,
+            "--label",
+            label,
+            "--text",
+            "x",
+        ];
+        self.gossip.run(&args).unwrap();
+        format!("task-{}", self.gossip.0.lock().unwrap().tasks.len() - 1)
+    }
+
+    /// The graph `s1` of ann, with bob in it as a worker.
+    fn with_worker(base: u32) -> Self {
+        let lab = Self::new(base, &["ann", "bob", "dan"]);
+        up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+        let (id, _) = lab.offers().remove(0);
+        join(&lab.env("bob"), &id).unwrap();
+        advance(&lab.env("ann")).unwrap();
+        lab.set_meta("bob", r#"{"joined_at": 1}"#);
+        lab
+    }
+}
+
 impl Drop for Lab {
     fn drop(&mut self) {
         for (pid, _) in &self.gossip.0.lock().unwrap().members {
@@ -771,4 +803,30 @@ fn a_nickname_of_two_peers_gets_no_offer_and_no_invite() {
     // Only the two of them are free: cid has the offer.
     let none = invite(&lab.env("ann"), "worker", None).unwrap_err();
     assert!(none.to_string().contains("no peer"), "{none}");
+}
+
+#[test]
+fn an_offer_of_a_peer_outside_the_graph_takes_no_place_away() {
+    let lab = Lab::with_worker(4_100_001_500);
+    let before = lab.entry("bob");
+    let forged = lab.call("dan", "bob", "graph · s1 · worker");
+
+    let error = format!("{:#}", join(&lab.env("bob"), &forged).unwrap_err());
+
+    assert!(error.contains("dan is not in graph s1"), "{error}");
+    assert_eq!(lab.task_state(&forged), "failed");
+    assert_eq!(lab.entry("bob"), before);
+}
+
+#[test]
+fn an_offer_of_the_node_that_this_peer_holds_does_not_take_it_again() {
+    let lab = Lab::with_worker(4_100_001_600);
+    let before = lab.entry("bob");
+    let again = lab.call("ann", "bob", "graph · s1 · worker");
+
+    let text = join(&lab.env("bob"), &again).unwrap();
+
+    assert!(text.contains("WORKER TEXT"), "{text}");
+    assert_eq!(lab.entry("bob"), before, "joined_at stays");
+    assert_eq!(lab.task_state(&again), "input-required", "handed in");
 }

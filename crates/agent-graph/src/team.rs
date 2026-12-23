@@ -209,12 +209,18 @@ fn take_place(
         "renamed_at": null,
         "status": "busy",
     }))?;
-    state::write(
+    let written = state::write(
         env.pid,
         Some((&running.graph, &graph)),
         (&place.folder, &node),
         Some(&running.instance),
-    )?;
+    );
+    if let Err(error) = written {
+        // The place is taken in full or not at all. This error says more than
+        // one of the clean-up would.
+        let _ = give_up_place(env, session);
+        return Err(error);
+    }
     Ok(text)
 }
 
@@ -661,21 +667,54 @@ pub(crate) fn join(env: &Env<'_>, task_id: &str) -> Result<String> {
     }
     let room = session.room()?;
     let own = room.entry(&session.pubkey);
-    if let Some(current) = own["instance"].as_str()
-        && (current != instance || own["node"] != node)
-    {
-        session.decline(task, "has a node")?;
-        bail!("declined: this agent is in graph {current}");
-    }
-    match accept_offer(env, &session, &room, task, (instance, node)) {
+    let answer = match own["instance"].as_str() {
+        Some(current) if current != instance || own["node"] != node => {
+            session.decline(task, "has a node")?;
+            bail!("declined: this agent is in graph {current}");
+        }
+        Some(_) => answer_held(env, &session, &room, task, (instance, node)),
+        None => accept_offer(env, &session, &room, task, (instance, node)),
+    };
+    match answer {
         Ok(text) => Ok(text),
         Err(error) => {
             // The inviter waits for this task, so it must hear of the failure.
-            let _ = give_up_place(env, &session);
             session.decline(task, &format!("{error:#}"))?;
             Err(error.context("declined the offer"))
         }
     }
+}
+
+/// Answer an offer of the node that this session holds: it is not taken again.
+/// Anyone can open a task with such a label, so only a peer of the same graph
+/// gets a result.
+fn answer_held(
+    env: &Env<'_>,
+    session: &Session<'_>,
+    room: &Room,
+    task: &Task,
+    (instance, node): (&str, &str),
+) -> Result<String> {
+    let own = Running::of(room.entry(&session.pubkey)).context("this agent is in no graph")?;
+    let inviter = Running::of(room.entry(room.key_of(&task.peer)?));
+    if !inviter.is_some_and(|theirs| theirs.instance == instance && theirs.hash == own.hash) {
+        bail!("{} is not in graph {instance}", task.peer);
+    }
+    let dir = own.folder(env)?;
+    let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
+    let place = find_place(&places(&dir, &graph), node)?;
+    let text = node_text(&dir, &dir.join("nodes").join(&place.folder))?;
+    // A result that waits for its approval is not sent again.
+    if !task.review {
+        if task.state == "submitted" {
+            session.accept(task, &format!("joining {instance}"))?;
+        }
+        session.hand_in(task, &format!("loaded {node}"))?;
+    }
+    Ok(format!(
+        "You are in node {node} of graph {instance} already, and the offer is answered: send nothing more on it.\n{}",
+        act_as(&text)
+    ))
 }
 
 fn accept_offer(
@@ -699,14 +738,20 @@ fn accept_offer(
     let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
     let place = find_place(&places(&dir, &graph), node)?;
     let text = take_place(env, session, &running, &dir, &place, Some(&task.peer))?;
-    let mut title = String::new();
-    take_title(env, session, room, &running, &mut title)?;
-    session.hand_in(task, &format!("loaded {node}"))?;
-    let peers = roster_text(&session.room()?, &running);
-    Ok(format!(
-        "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{title}{peers}\n{}",
-        act_as(&text)
-    ))
+    let answered = || -> Result<String> {
+        let mut title = String::new();
+        take_title(env, session, room, &running, &mut title)?;
+        session.hand_in(task, &format!("loaded {node}"))?;
+        let peers = roster_text(&session.room()?, &running);
+        Ok(format!(
+            "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{title}{peers}\n{}",
+            act_as(&text)
+        ))
+    };
+    // This call took the place, so it gives it up when the rest fails.
+    answered().inspect_err(|_| {
+        let _ = give_up_place(env, session);
+    })
 }
 
 /// Fetch the graph with this hash from the state slice of the inviter.
