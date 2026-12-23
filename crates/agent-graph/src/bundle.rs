@@ -18,23 +18,9 @@ const MAX_BYTES: usize = 512 * 1024;
 /// Read the graph folder at `dir`.
 pub(crate) fn pack(dir: &Path) -> Result<Files> {
     let mut files = Files::new();
-    collect(dir, dir, &mut files)?;
-    let bytes: usize = files.values().map(String::len).sum();
-    if bytes > MAX_BYTES {
-        bail!("the graph has {bytes} bytes, more than the {MAX_BYTES} that fit in the gossip");
-    }
-    Ok(files)
-}
-
-fn collect(root: &Path, dir: &Path, files: &mut Files) -> Result<()> {
-    for entry in fs::read_dir(dir)? {
-        let path = entry?.path();
-        if path.is_dir() {
-            collect(root, &path, files)?;
-            continue;
-        }
+    for path in graph::files(dir)? {
         let name = path
-            .strip_prefix(root)
+            .strip_prefix(dir)
             .ok()
             .and_then(Path::to_str)
             .ok_or_else(|| anyhow!("{} is not a UTF-8 path", path.display()))?;
@@ -42,7 +28,11 @@ fn collect(root: &Path, dir: &Path, files: &mut Files) -> Result<()> {
             .with_context(|| format!("cannot send {}: not a text file", path.display()))?;
         files.insert(name.to_string(), text);
     }
-    Ok(())
+    let bytes: usize = files.values().map(String::len).sum();
+    if bytes > MAX_BYTES {
+        bail!("the graph has {bytes} bytes, more than the {MAX_BYTES} that fit in the gossip");
+    }
+    Ok(files)
 }
 
 /// The folder where a graph of a peer is kept: `~/.agent-graph/graphs/<hash>`.
@@ -337,5 +327,42 @@ mod tests {
         let target = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
 
         assert_eq!(graph::hash(&target).unwrap(), hash);
+    }
+
+    /// Peers with other versions compare this hash, so it must not change for
+    /// a folder that has no `.DS_Store`.
+    #[test]
+    fn the_hash_of_a_folder_is_stable_and_skips_ds_store() {
+        let tmp = tempfile::tempdir().unwrap();
+        fs::create_dir(tmp.path().join("b")).unwrap();
+        fs::write(tmp.path().join("a"), "x").unwrap();
+        fs::write(tmp.path().join("b/c"), "y").unwrap();
+        let expected = "1bdb46b401c29e60b9b966567909769e2b8426130651ce0a1492a5b5147ac127";
+        assert_eq!(graph::hash(tmp.path()).unwrap(), expected);
+
+        for name in [".DS_Store", "b/.DS_Store"] {
+            fs::write(tmp.path().join(name), [0, 0xff]).unwrap();
+        }
+
+        assert_eq!(graph::hash(tmp.path()).unwrap(), expected);
+        assert_eq!(
+            pack(tmp.path()).unwrap().keys().collect::<Vec<_>>(),
+            ["a", "b/c"]
+        );
+    }
+
+    #[test]
+    fn a_file_that_is_not_text_is_an_error_of_the_graph() {
+        let tmp = tempfile::tempdir().unwrap();
+        graph(tmp.path());
+        fs::write(tmp.path().join("nodes/worker/logo.png"), [0x89, 0xff]).unwrap();
+
+        let loaded = graph::load(tmp.path()).unwrap();
+        let errors = graph::lint(tmp.path(), &loaded);
+
+        assert_eq!(
+            errors,
+            [(1, "`nodes/worker/logo.png` is not a text file".to_string())]
+        );
     }
 }

@@ -203,16 +203,15 @@ fn parse_mermaid(content: &str, graph: &mut Graph) {
 }
 
 /// The SHA-256 of the graph folder at `dir`, as hex: the id of the
-/// graph between peers. It covers the relative path and the content of each file,
-/// in path order, and no timestamps, so a copy of the folder has the same
-/// hash.
+/// graph between peers. It covers the relative path and the content of each file
+/// of `files`, in path order, and no timestamps, so a copy of the folder has the
+/// same hash.
 ///
 /// # Errors
 ///
 /// Fails when a file in `dir` cannot be read.
 pub fn hash(dir: &Path) -> io::Result<String> {
-    let mut files = Vec::new();
-    collect_files(dir, &mut files)?;
+    let mut files = files(dir)?;
     files.sort();
     let mut hasher = Sha256::new();
     for file in files {
@@ -230,16 +229,49 @@ pub fn hash(dir: &Path) -> io::Result<String> {
     Ok(hex)
 }
 
+/// The files of the graph folder at `dir`, in no order. The `.DS_Store` files
+/// that macOS adds are not part of a graph.
+///
+/// # Errors
+///
+/// Fails when a folder in `dir` cannot be read.
+pub fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    collect_files(dir, &mut files)?;
+    Ok(files)
+}
+
 fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
             collect_files(&path, files)?;
-        } else {
+        } else if path.file_name().is_none_or(|name| name != ".DS_Store") {
             files.push(path);
         }
     }
     Ok(())
+}
+
+/// An error for each file that is not text: a graph goes to other peers as
+/// text.
+fn file_errors(dir: &Path) -> Vec<(usize, String)> {
+    let files = match files(dir) {
+        Ok(files) => files,
+        Err(error) => return vec![(1, format!("cannot read the graph folder: {error}"))],
+    };
+    files
+        .iter()
+        .filter_map(|file| {
+            let name = file.strip_prefix(dir).unwrap_or(file).display();
+            let reason = match fs::read(file) {
+                Ok(content) if str::from_utf8(&content).is_ok() => return None,
+                Ok(_) => format!("`{name}` is not a text file"),
+                Err(error) => format!("cannot read `{name}`: {error}"),
+            };
+            Some((1, reason))
+        })
+        .collect()
 }
 
 /// The node folder of a vertex in the graph at `dir`.
@@ -261,6 +293,7 @@ pub fn lint(dir: &Path, graph: &Graph) -> Vec<(usize, String)> {
 
     errors.extend(node_errors(dir, graph));
     errors.extend(control_errors(graph));
+    errors.extend(file_errors(dir));
 
     let mut names: Vec<&str> = Vec::new();
     for edge in &graph.edges {
