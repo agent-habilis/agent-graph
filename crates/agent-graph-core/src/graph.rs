@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fmt::Write as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::{fs, io};
 
@@ -203,16 +203,15 @@ fn parse_mermaid(content: &str, graph: &mut Graph) {
 }
 
 /// The SHA-256 of the graph folder at `dir`, as hex: the id of the
-/// graph between peers. It covers the relative path and the content of each file,
-/// in path order, and no timestamps, so a copy of the folder has the same
-/// hash.
+/// graph between peers. It covers the relative path and the content of each file
+/// of `files`, in path order, and no timestamps, so a copy of the folder has the
+/// same hash.
 ///
 /// # Errors
 ///
 /// Fails when a file in `dir` cannot be read.
 pub fn hash(dir: &Path) -> io::Result<String> {
-    let mut files = Vec::new();
-    collect_files(dir, &mut files)?;
+    let mut files = files(dir)?;
     files.sort();
     let mut hasher = Sha256::new();
     for file in files {
@@ -230,16 +229,93 @@ pub fn hash(dir: &Path) -> io::Result<String> {
     Ok(hex)
 }
 
+/// The files of the graph folder at `dir`, in no order. The `.DS_Store` files
+/// that macOS adds are not part of a graph.
+///
+/// # Errors
+///
+/// Fails when a folder in `dir` cannot be read.
+pub fn files(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    collect_files(dir, &mut files)?;
+    Ok(files)
+}
+
 fn collect_files(dir: &Path, files: &mut Vec<PathBuf>) -> io::Result<()> {
     for entry in fs::read_dir(dir)? {
         let path = entry?.path();
         if path.is_dir() {
             collect_files(&path, files)?;
-        } else {
+        } else if path.file_name().is_none_or(|name| name != ".DS_Store") {
             files.push(path);
         }
     }
     Ok(())
+}
+
+/// An error for each file that is not text: a graph goes to other peers as
+/// text.
+fn file_errors(dir: &Path) -> Vec<(usize, String)> {
+    let files = match files(dir) {
+        Ok(files) => files,
+        Err(error) => return vec![(1, format!("cannot read the graph folder: {error}"))],
+    };
+    files
+        .iter()
+        .filter_map(|file| {
+            let name = file.strip_prefix(dir).unwrap_or(file).display();
+            let reason = match fs::read(file) {
+                Ok(content) if str::from_utf8(&content).is_ok() => return None,
+                Ok(_) => format!("`{name}` is not a text file"),
+                Err(error) => format!("cannot read `{name}`: {error}"),
+            };
+            Some((1, reason))
+        })
+        .collect()
+}
+
+/// Whether `name` can be the id or the folder of a node. It goes into the
+/// label of an offer and into the folders of a peer, so it has few characters,
+/// and it stays in `nodes/`: no `..` and no leading `/`.
+#[must_use]
+pub fn is_node_name(name: &str) -> bool {
+    let characters = name
+        .chars()
+        .all(|char| char.is_ascii_alphanumeric() || "._@/-".contains(char));
+    let inside = Path::new(name)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    !name.is_empty() && characters && inside
+}
+
+/// An error for each node id, node label, and folder under `nodes/` that is
+/// not a node name, as (line, reason). `files` are the paths of the files in
+/// the graph folder. A party outside a subgraph is not a node, and its label is
+/// free.
+#[must_use]
+pub fn name_errors<'files>(
+    graph: &Graph,
+    files: impl IntoIterator<Item = &'files Path>,
+) -> Vec<(usize, String)> {
+    let vertices = graph
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.subgraph.is_some())
+        .flat_map(|vertex| [&vertex.id, &vertex.label].map(|name| (vertex.line, name.as_str())));
+    let folders = files.into_iter().filter_map(|file| {
+        let mut parts = file.strip_prefix("nodes").ok()?.components();
+        let folder = parts.next()?.as_os_str().to_str()?;
+        // A file in `nodes/` itself is in no folder.
+        parts.next().map(|_| (1, folder))
+    });
+    vertices
+        .chain(folders)
+        .filter(|(_, name)| !is_node_name(name))
+        .map(|(line, name)| {
+            let reason = format!("{name:?} is not a node name: use A-Z a-z 0-9 . _ @ / -");
+            (line, reason)
+        })
+        .collect()
 }
 
 /// The node folder of a vertex in the graph at `dir`.
@@ -260,6 +336,12 @@ pub fn lint(dir: &Path, graph: &Graph) -> Vec<(usize, String)> {
         .collect();
 
     errors.extend(node_errors(dir, graph));
+    errors.extend(control_errors(graph));
+    errors.extend(file_errors(dir));
+    // `file_errors` reports a folder that cannot be read.
+    let files = files(dir).unwrap_or_default();
+    let relative = files.iter().filter_map(|file| file.strip_prefix(dir).ok());
+    errors.extend(name_errors(graph, relative));
 
     let mut names: Vec<&str> = Vec::new();
     for edge in &graph.edges {
@@ -317,9 +399,35 @@ pub fn lint(dir: &Path, graph: &Graph) -> Vec<(usize, String)> {
     if let Err(error) = markdown::check_boundaries(&graph.content) {
         errors.push(error);
     }
+    // A reason can quote the graph, and it goes to a terminal.
+    for (_, reason) in &mut errors {
+        if reason.contains(char::is_control) {
+            *reason = reason.escape_debug().to_string();
+        }
+    }
     errors.sort();
     errors.dedup();
     errors
+}
+
+/// An error for each title, icon, or node label of the graph that has a
+/// control character, as (line, reason). These texts reach the statusline of
+/// each peer, where an escape sequence would act on the terminal. `node::load`
+/// does the same for the icon of a node.
+#[must_use]
+pub fn control_errors(graph: &Graph) -> Vec<(usize, String)> {
+    let fields = [("title", &graph.title), ("icon", &graph.icon)]
+        .into_iter()
+        .filter_map(|(key, value)| Some((1, key.to_string(), value.as_deref()?)));
+    let labels = graph.vertices.iter().map(|vertex| {
+        let what = format!("label of `{}`", vertex.id);
+        (vertex.line, what, vertex.label.as_str())
+    });
+    fields
+        .chain(labels)
+        .filter(|(_, _, text)| text.contains(char::is_control))
+        .map(|(line, what, _)| (line, format!("the {what} has a control character")))
+        .collect()
 }
 
 /// An error for each node folder that is missing or not valid, and for each
@@ -340,7 +448,7 @@ fn node_errors(dir: &Path, graph: &Graph) -> Vec<(usize, String)> {
                     node.line,
                     format!("node `{}` is not valid: {reason}", node.label),
                 )),
-                Ok(loaded) if node.lead && loaded.count != 1 => errors.push((
+                Ok(loaded) if node.lead && loaded.count != node::Count::Exact(1) => errors.push((
                     node.line,
                     format!(
                         "lead node `{}` has count {}, must be 1: the lead is the one peer that talks to the user",

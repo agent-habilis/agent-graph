@@ -22,8 +22,8 @@ cargo install --git https://github.com/agent-habilis/agent-graph
 agent-graph plug
 ```
 
-The graph skills need [agent-gossip](https://github.com/agent-habilis/agent-gossip) 0.20.5 or later.
-`plug` writes the agent skills into each agent on this machine. See [Skills](#skills).
+Running a graph needs [agent-gossip](https://github.com/agent-habilis/agent-gossip) 0.20.5 or later.
+`plug` registers the MCP server with each agent on this machine. Start a new agent session after it. See [MCP server](#mcp-server).
 
 ## Layout
 
@@ -70,12 +70,37 @@ description: Challenge plans and point out risks.   # required, one line
 title: Advisor              # optional
 tags: [review, go]          # optional, inline list only
 icon: 󰌵                     # optional, one Nerd Font glyph for the statusline
-count: 2                    # optional, in a graph: the number of peers in this node (default 1)
-model: fable                # optional, the model the node prefers; graph-up offers it to a matching peer first
+count: 2                    # optional, in a graph: the number of peers in this node (default 1), or "*" for any number
+model: fable                # optional, the model the node prefers; the node is offered to a matching peer first
 ---
 ```
 
 All peers of one node have the same node name. Their gossip nicknames tell them apart.
+
+## Peer counts
+
+`count` is a whole number of 1 or more, or `"*"` for any number of peers, also none.
+Write the star with quotes (`count: "*"` or `count: '*'`): a bare `*` is not valid YAML, and the node is not valid.
+The lead node must have `count` 1.
+
+- `graph_up` offers places only to the peers that are in the gossip when it runs. A peer that joins later is never invited on its own, to any node.
+- If there are not enough peers, the report names each short node, and nothing waits.
+- A `"*"` node gets peers only when you ask for them, with `graph_invite`.
+- Add a peer to any node later with `graph_invite` too.
+
+Every peer of a graph needs a version of `agent-graph` that knows `"*"`.
+An older binary fails `graph lint` on a graph with such a node, and `graph node-up` on the node, so a peer with it declines the offer. Only its `graph nodes` and `graph topology` go on, and show count 1.
+
+## Renaming a running graph
+
+The instance name of a running graph is its identity, and it does not change.
+The `graph_rename` tool gives the graph a title: the name that the statusline and `graph topology` show.
+It runs only when the user asks, and any peer of the graph can run it.
+It broadcasts the title, and each peer takes it with `graph_advance`. `graph_topology` warns about a peer that does not show it: rename again to the same title to repeat the broadcast.
+
+- A title has only `A-Z a-z 0-9 . _ @ / -`, starts with a letter or a digit, and is not the name or title of another graph in the gossip.
+- Where a tool or `graph topology` takes the name of a running graph, it takes the title too. An instance name wins over a title. A title of two graphs is an error.
+- A peer without agent-graph takes the title, but it has no statusline record to change.
 
 ## Discovery
 
@@ -87,13 +112,14 @@ If two directories have a graph with the same name, the graph nearer to the curr
 ```sh
 agent-graph graph list                     # name<TAB>description<TAB>scope<TAB>path
 agent-graph graph get squad1               # the body of the graph, with includes expanded
-agent-graph graph nodes squad1             # id<TAB><graph>/<node><TAB>lead|-<TAB>count<TAB>model
+agent-graph graph nodes squad1             # id<TAB><graph>/<node><TAB>lead|-<TAB>count<TAB>model; count is a number or *
 agent-graph graph lint [squad1]            # path:line: reason, for each error
 agent-graph graph hash squad1              # SHA-256 of the graph folder: the graph id between peers
 agent-graph graph init [<dir>]             # write the default graphs and nodes into <dir>/.agent-graph/
 agent-graph graph node-up squad1/worker    # the body of the graph, then the body of the node
 agent-graph graph node-up squad1/worker --pid N  # also write /tmp/agent-graph/N.json for the statusline
 agent-graph graph node-down --pid N        # remove /tmp/agent-graph/N.json
+agent-graph graph node-rename --pid N --name T # set the shown name; fails with no state file
 agent-graph graph topology [--name N] --meta F --peers F --me KEY   # draw the running graph from gossip meta JSON; --mermaid for the source
 agent-graph node list                      # standalone nodes: name<TAB>description<TAB>tags<TAB>path
 agent-graph node list --tag '^go$'         # only nodes with a tag that matches the regex
@@ -102,11 +128,13 @@ agent-graph node up worker --name N --pid N  # name it; the default is a short h
 agent-graph node up worker --pid N         # also write /tmp/agent-graph/N.json for the statusline
 agent-graph node down --pid N              # remove /tmp/agent-graph/N.json
 agent-graph name                           # a new short hash, the default name of a running graph or node
-agent-graph plug [--agent A] [--path DIR]  # install the graph skills into each detected agent
-agent-graph unplug [--agent A] [--path DIR] # remove the graph skills that plug installed
+agent-graph mcp                            # serve MCP over stdio; --instructions prints what it tells the agent
+agent-graph plug [--agent A]               # register the MCP server with each detected agent
+agent-graph unplug [--agent A]             # take it out of each agent
 ```
 
 If a graph or node is not valid, `list` writes a warning to stderr and skips it.
+`graph nodes` fails and names the node if a node of the graph is not valid.
 The `--tag` regex is not anchored, so `go` also matches `mongo`.
 
 ## Defaults
@@ -138,19 +166,40 @@ In `index.md`, a line that contains only `@<path>` is replaced with the body of 
 {"name":"a3f9c1d","node":"worker","node_icon":"󱌢","pid":123}
 ```
 
+After `graph node-rename`, `name` is the title and `instance` holds the instance name. A later `graph node-up` with that instance name keeps the title.
+
 `pid` is the Claude Code process. A statusline script gets the same pid as its parent process.
 The `graph` key is the `title` of the graph, or its folder name when it has no title.
 A graph or node without an `icon` has no icon key.
 
-## Skills
+## MCP server
 
-The agent skills (`/graph-up --squad-template <graph> [--name <name>]`, `/graph-node-up --node-template <node> [--name <name>]`, `/graph-up`, `/graph-down`, `/graph-leave`, `/graph-node-invite`, `/graph-topology` for graphs; `/graph-node-up`, `/graph-node-down`, `/graph-node-list` for standalone nodes; and more) are in the binary.
-`agent-graph plug` writes them into each agent on this machine: Claude Code, pi, Codex, Cursor, and opencode.
-An agent that is not on the machine is skipped.
-Run `plug` again after each install of a new binary. It also removes the `template-*`, `role-*`, and `team-*` skills of a binary from before the rename back to graph and node.
-`plug` replaces a symbolic link to an old skill folder, and it does not change the target of the link.
+`agent-graph mcp` is the interface for agents. `plug` registers it with Claude Code, Codex, agy, Claude Desktop, pi, Cursor, and opencode, and skips an agent that is not on the machine.
+Run `plug` once. An upgrade needs no command.
+An older version could write skills into a folder of your choice with `plug --path`: nothing finds that folder now, so remove it yourself.
 
-The skill sources in [`crates/agent-graph/skills/`](crates/agent-graph/skills/) are templates. See [`skills/README.md`](crates/agent-graph/skills/README.md).
+| Tool | What it does |
+|---|---|
+| `graph_list`, `graph_show`, `graph_lint` | Find, read, and check graphs and standalone nodes. |
+| `graph_init` | Write the starter `.agent-graph/` folder. |
+| `graph_up` | Start a graph: take one node, and offer each open place to a free peer that is in the gossip. |
+| `graph_join` | Take the node of an offer, by the id of its gossip task. |
+| `graph_advance` | Approve the peers that took their node, and offer a declined place to another peer. |
+| `graph_invite` | Offer a node to one more peer. |
+| `graph_rename` | Change the shown name of the running graph. |
+| `graph_topology` | Draw the running graph. |
+| `graph_leave`, `graph_down` | Leave the graph, or stop it for every peer. |
+| `node_up`, `node_down` | Take or leave a standalone node. |
+
+`up`, `invite`, `topology`, and `down` are also MCP prompts, so a harness that shows prompts has them as commands.
+
+The server keeps nothing between two calls. The gossip holds a running graph:
+
+- **Meta**: each peer writes its `instance`, `graph`, `hash`, and `node` into its own entry.
+- **Tasks**: a node offer is a gossip task with the label `graph · <instance> · <node id>`.
+- **State**: the files of the graph are in the state of the inviter while an offer is open. A peer that does not have the graph takes them from there, checks them against the hash, and keeps them in `~/.agent-graph/graphs/<hash>/`.
+
+The server finds its gossip through the agent process that started it, and it runs the `agent-gossip` CLI. A peer without agent-graph can join too: the offer tells it how to do it with the agent-gossip tools. `graph_topology` marks such a peer as not verified.
 
 ## Exit codes
 

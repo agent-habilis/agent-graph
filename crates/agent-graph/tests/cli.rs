@@ -576,8 +576,8 @@ fn node_up_records_a_standalone_node_without_a_graph() {
     let name = value.as_object_mut().unwrap().remove("name").unwrap();
     assert!(is_short_hash(name.as_str().unwrap()), "{state}");
     assert_eq!(
-        value.to_string(),
-        "{\"node\":\"solo\",\"node_icon\":\"S\",\"pid\":4000006}"
+        value,
+        serde_json::json!({"node": "solo", "node_icon": "S", "pid": 4_000_006})
     );
 }
 
@@ -905,4 +905,238 @@ fn default_graphs_send_user_questions_to_the_leader() {
             assert!(flat.contains(needle), "{graph} lacks `{needle}`");
         }
     }
+}
+
+/// `graph node-up graph/worker --name <instance> --pid <pid>`.
+fn up_instance(root: &Path, instance: &str, pid: u32) {
+    let out = run(
+        root,
+        &[
+            "graph",
+            "node-up",
+            "graph/worker",
+            "--name",
+            instance,
+            "--pid",
+            &pid.to_string(),
+        ],
+    );
+    assert!(out.status.success(), "{}", stderr(&out));
+}
+
+fn node_rename(root: &Path, title: &str, pid: u32) -> Output {
+    let pid = pid.to_string();
+    run(
+        root,
+        &[
+            "graph",
+            "node-rename",
+            "--pid",
+            &pid,
+            &format!("--name={title}"),
+        ],
+    )
+}
+
+#[test]
+fn graph_node_rename_changes_the_shown_name_and_a_later_node_up_keeps_it() {
+    let (_tmp, root) = root();
+    graph_node(&root, "graph", "worker", &index("w", None, ""));
+    let path = PathBuf::from("/tmp/agent-graph/4000011.json");
+    let _ = fs::remove_file(&path);
+    up_instance(&root, "a1b2c3d", 4_000_011);
+
+    let out = node_rename(&root, "billing", 4_000_011);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    assert!(out.stdout.is_empty(), "it prints nothing");
+    let renamed = "{\"graph\":\"graph\",\"instance\":\"a1b2c3d\",\"name\":\"billing\",\"node\":\"worker\",\"pid\":4000011}\n";
+    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
+
+    assert!(node_rename(&root, "billing", 4_000_011).status.success());
+    up_instance(&root, "a1b2c3d", 4_000_011);
+    assert_eq!(fs::read_to_string(&path).unwrap(), renamed);
+
+    up_instance(&root, "other", 4_000_011);
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\"graph\":\"graph\",\"name\":\"other\",\"node\":\"worker\",\"pid\":4000011}\n",
+        "another instance does not take the title"
+    );
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn graph_node_rename_without_a_state_file_fails_and_writes_nothing() {
+    let (_tmp, root) = root();
+    let path = PathBuf::from("/tmp/agent-graph/4000012.json");
+    let _ = fs::remove_file(&path);
+
+    let out = node_rename(&root, "billing", 4_000_012);
+
+    assert_eq!(out.status.code(), Some(1));
+    assert!(stderr(&out).contains("no state file"), "{}", stderr(&out));
+    assert!(!path.exists());
+}
+
+#[test]
+fn graph_node_rename_leaves_a_standalone_node_alone() {
+    let (_tmp, root) = root();
+    node(&root, "solo", &index("d", None, ""));
+    let path = PathBuf::from("/tmp/agent-graph/4000013.json");
+    assert!(
+        run(&root, &["node", "up", "solo", "--pid", "4000013"])
+            .status
+            .success()
+    );
+    let before = fs::read_to_string(&path).unwrap();
+
+    let out = node_rename(&root, "billing", 4_000_013);
+
+    assert_eq!(out.status.code(), Some(1));
+    assert_eq!(fs::read_to_string(&path).unwrap(), before);
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn graph_node_rename_rejects_a_name_with_other_characters() {
+    let (_tmp, root) = root();
+    graph_node(&root, "graph", "worker", &index("w", None, ""));
+    let path = PathBuf::from("/tmp/agent-graph/4000014.json");
+    up_instance(&root, "a1b2c3d", 4_000_014);
+    let before = fs::read_to_string(&path).unwrap();
+
+    for title in ["", "-x", ".x", "a b", "a'b", "a\"b", "a$(b)", "é"] {
+        let out = node_rename(&root, title, 4_000_014);
+
+        assert_eq!(out.status.code(), Some(1), "{title:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), before, "{title:?}");
+    }
+    fs::remove_file(&path).unwrap();
+}
+
+#[test]
+fn graph_node_rename_fails_for_a_state_file_that_does_not_parse() {
+    let (_tmp, root) = root();
+    let path = PathBuf::from("/tmp/agent-graph/4000015.json");
+    fs::create_dir_all("/tmp/agent-graph").unwrap();
+    for text in ["{", "[]", ""] {
+        fs::write(&path, text).unwrap();
+
+        let out = node_rename(&root, "billing", 4_000_015);
+
+        assert_eq!(out.status.code(), Some(1), "{text:?}");
+        assert_eq!(fs::read_to_string(&path).unwrap(), text);
+    }
+    fs::remove_file(&path).unwrap();
+}
+
+/// Each file of the default graphs and nodes, with its text.
+fn default_texts() -> Vec<(PathBuf, String)> {
+    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("defaults")];
+    let mut texts = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                texts.push((path.clone(), fs::read_to_string(path).unwrap()));
+            }
+        }
+    }
+    texts
+}
+
+/// The skills are gone: a text that names one sends the agent to nothing.
+#[test]
+fn no_default_text_names_a_slash_command_or_a_skill() {
+    let texts = default_texts();
+    assert_ne!(texts.len(), 0);
+    for (path, text) in texts {
+        for old in [
+            "/graph-",
+            "/node-",
+            "/gossip",
+            "graph-up",
+            "graph-down",
+            "graph-init",
+            "graph-leave",
+            "graph-list",
+            "graph-node-",
+            "graph-topology",
+            "gossip-",
+            "gossip skill",
+            "SKILL",
+            "**Receive loop**",
+        ] {
+            assert!(!text.contains(old), "{}: {old}", path.display());
+        }
+    }
+}
+
+#[test]
+fn a_default_graph_finds_the_leader_by_key_and_addresses_it_by_nickname() {
+    let mut checked = 0;
+    for (path, text) in default_texts() {
+        // A graph, not a node, tells how to find the leader.
+        if !text.contains("The leader of your graph is") {
+            continue;
+        }
+        let text = text.replace('\n', " ");
+        for rule in [
+            r#"`"leader":true`"#,
+            "whose key is not in `absent`",
+            "`.nickname` of the leader entry",
+        ] {
+            assert!(text.contains(rule), "{}: {rule}", path.display());
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 3, "squad1, squad2, and pair");
+}
+
+/// A peer refuses these names, so the graph must not pass here.
+#[test]
+fn graph_lint_refuses_a_node_name_that_a_peer_refuses() {
+    let (_tmp, root) = root();
+    let graph = root.join(".agent-graph/graphs/g");
+    write(
+        &graph.join("index.md"),
+        "---\ntype: Graph\ndescription: g\nscope: branch\n---\n\
+         ```mermaid\nflowchart LR\n  subgraph s\n    wörker((\"my worker\")):::lead\n  end\n  \
+         outside[[\"user or other graph\"]]\n```\n",
+    );
+    for folder in ["my worker", "not used"] {
+        write(
+            &graph.join("nodes").join(folder).join("index.md"),
+            "---\ntype: Node\ndescription: n\n---\n",
+        );
+    }
+
+    let out = run(&root, &["graph", "lint"]);
+
+    let report = stdout(&out);
+    assert!(!out.status.success(), "{report}");
+    for name in ["wörker", "my worker", "not used"] {
+        assert!(
+            report.contains(&format!("\"{name}\" is not a node name")),
+            "{name}: {report}"
+        );
+    }
+    assert!(!report.contains("user or other graph"), "{report}");
+}
+
+/// The hash of a graph does not cover a `.DS_Store`, so no text comes from one.
+#[test]
+fn node_up_refuses_to_include_a_ds_store() {
+    let (_tmp, root) = root();
+    let dir = node(&root, "a", &index("a", None, "@.DS_Store\n"));
+    write(&dir.join(".DS_Store"), "text\n");
+
+    let out = run(&root, &["node", "up", "a"]);
+
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(stderr(&out).contains(".DS_Store"), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "");
 }

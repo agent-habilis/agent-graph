@@ -1,0 +1,14 @@
+{
+  "name": "agent-graph",
+  "displayName": "Graph",
+  "description": "Teams of agents that run in a gossip, through the agent-graph MCP tools.",
+  "suggestedPrompts": [
+    "List the graphs of this project",
+    "Start the squad1 graph",
+    "Draw the running graph"
+  ],
+  "version": "0.1.0",
+  "author": { "name": "agent-habilis", "url": "https://github.com/agent-habilis" },
+  "homepage": "https://github.com/agent-habilis/agent-graph",
+  "repository": "https://github.com/agent-habilis/agent-graph"
+}

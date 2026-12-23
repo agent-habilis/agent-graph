@@ -7,10 +7,15 @@ pub(crate) struct Frontmatter<'a> {
 impl Frontmatter<'_> {
     /// The value of a top-level `key: value` line, without surrounding quotes.
     pub(crate) fn get(&self, key: &str) -> Option<&str> {
+        self.raw(key).map(unquote)
+    }
+
+    /// The value of a top-level `key: value` line as written, with its quotes.
+    pub(crate) fn raw(&self, key: &str) -> Option<&str> {
         self.fields
             .iter()
             .find(|(field, _)| *field == key)
-            .map(|(_, value)| unquote(value))
+            .map(|&(_, value)| value)
     }
 }
 

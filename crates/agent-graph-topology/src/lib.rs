@@ -1,10 +1,13 @@
-use std::collections::BTreeMap;
+use std::cmp::Reverse;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
+use std::fs;
 use std::path::{Path, PathBuf};
-use std::{env, fs};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use agent_graph_core::graph::{self, Graph};
-use agent_graph_core::node;
+use agent_graph_core::name;
+use agent_graph_core::node::{self, Count};
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::Value;
 
@@ -37,12 +40,15 @@ impl Gossip {
             }
             Ok(value)
         };
-        let mut gossip = Self {
-            meta: read(meta)?,
-            roster: read(roster)?,
-        };
+        Ok(Self::new(read(meta)?, read(roster)?))
+    }
+
+    /// The documents as values: the output of `meta get` and of `peers`.
+    #[must_use]
+    pub fn new(meta: Value, roster: Value) -> Self {
+        let mut gossip = Self { meta, roster };
         gossip.name_entries_from_roster();
-        Ok(gossip)
+        gossip
     }
 
     /// Set the nickname of each entry to the one of the roster row with its
@@ -69,22 +75,83 @@ impl Gossip {
         &self.meta["document"][key]
     }
 
-    /// The meta entries of the graph, each with its session key: each live
-    /// peer whose `instance` is `instance`, sorted by nickname. A peer in
-    /// `absent` left or died, so its entry is history.
-    fn graph_entries(&self, instance: &str) -> Vec<(&str, &Value)> {
+    /// The meta entries of the peers that did not leave or die, with their
+    /// session keys.
+    fn live_entries(&self) -> impl Iterator<Item = (&str, &Value)> {
         let absent: Vec<&str> = self.meta["absent"]
             .as_array()
             .into_iter()
             .flatten()
             .filter_map(Value::as_str)
             .collect();
-        let mut entries: Vec<(&str, &Value)> = self.meta["document"]
+        self.meta["document"]
             .as_object()
             .into_iter()
             .flatten()
-            .filter(|(key, entry)| entry["instance"] == instance && !absent.contains(&key.as_str()))
             .map(|(key, entry)| (key.as_str(), entry))
+            .filter(move |(key, _)| !absent.contains(key))
+    }
+
+    /// The instance that `name` means: the instance of that name, else the one
+    /// instance with that title. The title is the one that `draw` shows to
+    /// `me`, so it comes from the same hash.
+    ///
+    /// # Errors
+    ///
+    /// Fails if two or more instances have that title.
+    pub fn instance<'a>(&'a self, name: &'a str, me: &str) -> Result<&'a str> {
+        let instances: BTreeSet<&str> = self
+            .live_entries()
+            .filter_map(|(_, entry)| entry["instance"].as_str())
+            .collect();
+        if instances.contains(name) {
+            return Ok(name);
+        }
+        let titled: Vec<&str> = instances
+            .into_iter()
+            .filter(|instance| {
+                let entries = self.graph_entries(instance);
+                // With no one hash, look at all, so `draw` can say why.
+                let hash = graph_hash(&entries, me, instance).ok();
+                title(&entries, hash).is_some_and(|(title, _)| title == name)
+            })
+            .collect();
+        match titled.as_slice() {
+            [] => Ok(name),
+            [instance] => Ok(instance),
+            _ => bail!(
+                "`{name}` is the title of {} graphs: {} · give the instance",
+                titled.len(),
+                titled.join(", ")
+            ),
+        }
+    }
+
+    /// The title of `instance` and its `renamed_at`, if a peer renamed it.
+    #[must_use]
+    pub fn title(&self, instance: &str, hash: &str) -> Option<(&str, u64)> {
+        title(&self.graph_entries(instance), Some(hash))
+    }
+
+    /// Whether a live graph other than `except` has `name` as its instance name
+    /// or as a title.
+    #[must_use]
+    pub fn is_name_taken(&self, name: &str, except: Option<&str>) -> bool {
+        self.live_entries().any(|(_, entry)| {
+            entry["instance"]
+                .as_str()
+                .is_some_and(|instance| Some(instance) != except)
+                && (entry["instance"] == name || entry["title"] == name)
+        })
+    }
+
+    /// The meta entries of the graph, each with its session key: each live
+    /// peer whose `instance` is `instance`, sorted by nickname. A peer in
+    /// `absent` left or died, so its entry is history.
+    fn graph_entries(&self, instance: &str) -> Vec<(&str, &Value)> {
+        let mut entries: Vec<(&str, &Value)> = self
+            .live_entries()
+            .filter(|(_, entry)| entry["instance"] == instance)
             .collect();
         entries.sort_by_key(|&(key, entry)| (nick(key, entry), key));
         entries
@@ -106,11 +173,40 @@ fn nick<'a>(key: &'a str, entry: &'a Value) -> &'a str {
         .unwrap_or_else(|| key.get(..8).unwrap_or(key))
 }
 
+/// How far in the future a `renamed_at` can be, for clocks that differ. A
+/// larger value would keep every later rename from winning.
+pub const RENAMED_AT_SLACK: u64 = 86_400;
+
+/// The title of a graph: the title of its peer with the last `renamed_at`,
+/// then the title that sorts first. Only a peer counts, with a node and
+/// `hash`, so that a left-over entry cannot rename a graph. A title with other
+/// characters, or without a good `renamed_at`, is not one.
+fn title<'a>(entries: &[(&str, &'a Value)], hash: Option<&str>) -> Option<(&'a str, u64)> {
+    let latest = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+        .saturating_add(RENAMED_AT_SLACK);
+    entries
+        .iter()
+        .filter(|(_, entry)| {
+            entry["node"].is_string() && hash.is_none_or(|hash| entry["hash"] == hash)
+        })
+        .filter_map(|(_, entry)| {
+            let title = entry["title"]
+                .as_str()
+                .filter(|title| name::is_title(title))?;
+            let renamed_at = entry["renamed_at"].as_u64().filter(|at| *at <= latest)?;
+            Some((renamed_at, Reverse(title)))
+        })
+        .max()
+        .map(|(renamed_at, Reverse(title))| (title, renamed_at))
+}
+
 /// The peers of each node, each with its session key and its meta entry.
 type Placed<'a> = BTreeMap<&'a str, Vec<(&'a str, &'a Value)>>;
 
 /// Draw the graph `instance`, or the graph of `me`, as a Mermaid flowchart.
-/// `me` is the session key of this agent.
+/// `me` is the session key of this agent. `home` holds the received graphs.
 /// Also return one warning per problem, sorted.
 ///
 /// # Errors
@@ -119,12 +215,13 @@ type Placed<'a> = BTreeMap<&'a str, Vec<(&'a str, &'a Value)>>;
 /// graph has that hash.
 pub fn draw(
     graphs: &BTreeMap<String, PathBuf>,
+    home: Option<&Path>,
     gossip: &Gossip,
     instance: Option<&str>,
     me: &str,
 ) -> Result<(String, Vec<String>)> {
     let instance = match instance {
-        Some(instance) => instance,
+        Some(name) => gossip.instance(name, me)?,
         None if gossip.entry(me).is_null() => bail!("`{me}` is not in the gossip meta"),
         None => gossip.entry(me)["instance"]
             .as_str()
@@ -139,7 +236,7 @@ pub fn draw(
         .iter()
         .find(|(_, entry)| entry["hash"] == hash)
         .and_then(|(_, entry)| entry["graph"].as_str());
-    let dir = find_graph(graphs, name, hash)?;
+    let dir = find_graph(graphs, home, name, hash)?;
     let graph =
         graph::load(&dir).map_err(|reason| anyhow!("graph {hash} is not valid: {reason}"))?;
     Ok(render(&dir, &graph, gossip, instance, hash, &entries, me))
@@ -178,14 +275,18 @@ fn graph_hash<'a>(entries: &[(&str, &'a Value)], me: &str, instance: &str) -> Re
 }
 
 /// The graph folder with this hash: a graph that the cwd sees, else a
-/// graph that a peer received in `~/.agent-graph/graphs/<hash>`.
-fn find_graph(
+/// graph that a peer received in `<home>/.agent-graph/graphs/<hash>`.
+///
+/// # Errors
+///
+/// Fails when no graph has this hash. `name` is only for the message.
+pub fn find_graph(
     graphs: &BTreeMap<String, PathBuf>,
+    home: Option<&Path>,
     name: Option<&str>,
     hash: &str,
 ) -> Result<PathBuf> {
-    let received =
-        env::var_os("HOME").map(|home| PathBuf::from(home).join(".agent-graph/graphs").join(hash));
+    let received = home.map(|home| home.join(".agent-graph/graphs").join(hash));
     if let Some(dir) = graphs
         .values()
         .chain(&received)
@@ -212,7 +313,9 @@ fn render(
     entries: &[(&str, &Value)],
     me: &str,
 ) -> (String, Vec<String>) {
-    let mut warnings = entry_problems(instance, hash, entries);
+    let title = title(entries, Some(hash)).map(|(title, _)| title);
+    let shown = title.unwrap_or(instance);
+    let mut warnings = entry_problems(shown, hash, entries);
     let peers: Vec<(&str, &Value)> = entries
         .iter()
         .filter(|(_, entry)| {
@@ -234,18 +337,15 @@ fn render(
             ids.insert(&vertex.id, vec![mermaid_id(&vertex.id)]);
             continue;
         }
-        let node = node::load(&graph::node_dir(dir, vertex)).ok();
-        let count = node
-            .as_ref()
-            .map_or(1, |node| usize::try_from(node.count).unwrap_or(usize::MAX));
+        let node = node::load(&graph::node_dir(dir, vertex))
+            .map_err(|reason| warnings.push(format!("{} · not valid: {reason}", vertex.label)))
+            .ok();
+        let count = node.as_ref().map(|node| node.count);
         let preferred = node.and_then(|node| node.model);
         let members = placed.get(vertex.id.as_str()).cloned().unwrap_or_default();
         drawn += members.len();
-        if members.len() < count {
-            let open = count - members.len();
-            let noun = if open == 1 { "place" } else { "places" };
-            warnings.push(format!("{} · {open} open {noun}", vertex.label));
-        }
+        warnings.extend(untitled(title, &members));
+        warnings.extend(open_places(&vertex.label, count, members.len()));
         let (open_shape, close_shape) = if vertex.lead {
             if members.len() > 1 {
                 warnings.push(format!(
@@ -259,6 +359,13 @@ fn render(
             ('[', ']')
         };
         let mut peer_ids = Vec::new();
+        // A `*` node with no peers stays in the drawing, so that its edges do.
+        if count == Some(Count::Any) && members.is_empty() {
+            let id = format!("{}__{}__none", mermaid_id(instance), mermaid_id(&vertex.id));
+            let label = clean(&format!("{} · no peers", vertex.label));
+            let _ = writeln!(vertices, "    {id}{open_shape}{label}{close_shape}");
+            peer_ids.push(id);
+        }
         for (key, meta) in members {
             let nick = nick(key, meta);
             let mut problems = problems(gossip, key, meta, preferred.as_deref(), me);
@@ -291,13 +398,43 @@ fn render(
         ids.insert(&vertex.id, peer_ids);
     }
 
-    let mut out = header(graph, instance, hash, drawn);
+    let heading = match title.filter(|title| *title != instance) {
+        Some(title) => format!("{title} · {instance}"),
+        None => instance.to_string(),
+    };
+    let mut out = header(graph, &heading, hash, drawn);
     out += &vertices;
     out += "  end\n";
     out += &edges(graph, &ids);
     let mut warnings: Vec<String> = warnings.iter().map(|warning| one_line(warning)).collect();
     warnings.sort();
     (out, warnings)
+}
+
+/// A warning for each peer of a node that does not show the title of the graph.
+fn untitled(title: Option<&str>, members: &[(&str, &Value)]) -> Vec<String> {
+    let Some(title) = title else {
+        return Vec::new();
+    };
+    members
+        .iter()
+        .filter(|(_, meta)| meta["title"] != title)
+        .map(|&(key, meta)| format!("{title} · {} · does not show the title", nick(key, meta)))
+        .collect()
+}
+
+/// A warning for a node with a fixed count that is not full. A `*` node has no
+/// places to fill, and a node that is not valid has no known count.
+fn open_places(node: &str, count: Option<Count>, filled: usize) -> Option<String> {
+    let Some(Count::Exact(count)) = count else {
+        return None;
+    };
+    let open = usize::try_from(count)
+        .unwrap_or(usize::MAX)
+        .checked_sub(filled)
+        .filter(|open| *open > 0)?;
+    let noun = if open == 1 { "place" } else { "places" };
+    Some(format!("{node} · {open} open {noun}"))
 }
 
 /// A warning for entries with another hash, for each entry that misses a key,
@@ -347,7 +484,7 @@ fn entry_problems(instance: &str, hash: &str, entries: &[(&str, &Value)]) -> Vec
 }
 
 /// The first lines: the direction, the external vertices, and the graph box.
-fn header(graph: &Graph, instance: &str, hash: &str, drawn: usize) -> String {
+fn header(graph: &Graph, heading: &str, hash: &str, drawn: usize) -> String {
     let mut out = String::from("flowchart TD\n");
     for vertex in graph
         .vertices
@@ -365,7 +502,7 @@ fn header(graph: &Graph, instance: &str, hash: &str, drawn: usize) -> String {
     let _ = writeln!(
         out,
         "  subgraph \"{} · {drawn} {peers} · {}\"",
-        clean(instance),
+        clean(heading),
         hash_prefix(hash)
     );
     out
@@ -462,9 +599,15 @@ fn edges(graph: &Graph, ids: &BTreeMap<&str, Vec<String>>) -> String {
 }
 
 /// A Mermaid id: each character that is not alphanumeric becomes `_`, so
-/// that a `-` is not read as part of an arrow.
+/// that a `-` is not read as part of an arrow. The renderer drops a vertex whose
+/// id starts with a digit, as the short hash of an instance can, so a letter
+/// goes in front of it.
 fn mermaid_id(text: &str) -> String {
-    text.chars()
+    let letter = text.starts_with(|first: char| first.is_ascii_digit());
+    letter
+        .then_some('g')
+        .into_iter()
+        .chain(text.chars())
         .map(|char| {
             if char.is_ascii_alphanumeric() {
                 char

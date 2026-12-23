@@ -1,6 +1,10 @@
+mod bundle;
+mod gossip;
 mod init;
+mod mcp;
 mod plug;
 mod state;
+mod team;
 
 use std::collections::BTreeMap;
 use std::env;
@@ -42,24 +46,31 @@ enum Command {
     /// Print a new short name, like a git short hash: the default name of a
     /// running graph or standalone node.
     Name,
-    /// Install the graph skills into each agent on this machine. Prints one
-    /// line per target: state, agent, path (tab-separated).
+    /// Serve MCP over stdio for an agent harness: the tools that find graphs
+    /// and run them in a gossip.
+    Mcp {
+        /// Print the server instructions and exit.
+        #[arg(long)]
+        instructions: bool,
+        /// The agent process that owns the gossip session. The default is the
+        /// parent process: the harness that starts the server.
+        #[arg(long, hide = true)]
+        session_pid: Option<u32>,
+    },
+    /// Register the MCP server with each agent on this machine, and remove the
+    /// skills of older versions. Safe to run again. Prints one line per agent:
+    /// state, agent, path (tab-separated).
     Plug {
-        /// The agent to install into (repeatable). The default is each
+        /// The agent to register with (repeatable). The default is each
         /// detected agent.
         #[arg(long = "agent", value_enum)]
         agents: Vec<plug::Agent>,
-        /// A folder to install into as a skill root (repeatable). With only
-        /// `--path`, no agent is touched.
-        #[arg(long = "path")]
-        paths: Vec<PathBuf>,
     },
-    /// Remove the graph skills that `plug` installed. Other skills stay.
+    /// Take the MCP server out of each agent.
     Unplug {
+        /// The agent to take it out of (repeatable). The default is each agent.
         #[arg(long = "agent", value_enum)]
         agents: Vec<plug::Agent>,
-        #[arg(long = "path")]
-        paths: Vec<PathBuf>,
     },
 }
 
@@ -109,12 +120,24 @@ enum GraphCommand {
         #[arg(long)]
         pid: u32,
     },
+    /// Change the name that the statusline shows for the graph of an agent.
+    /// The instance name of the graph stays.
+    #[command(name = "node-rename")]
+    NodeRename {
+        /// The pid of the agent.
+        #[arg(long)]
+        pid: u32,
+        /// The new shown name: `A-Z a-z 0-9 . _ @ / -`, with a letter or a
+        /// digit first.
+        #[arg(long = "name")]
+        title: String,
+    },
     /// Draw the running graph: one box per peer in its node, and the
     /// edges between them. Prints one `warning:` line per problem to
     /// stderr.
     Topology {
-        /// The graph instance name, for example `squad1@main`. The default
-        /// is the graph of `--me`.
+        /// The graph instance name, for example `squad1@main`, or its title.
+        /// The default is the graph of `--me`.
         #[arg(long = "name")]
         instance: Option<String>,
         /// The output of `agent-gossip meta get`.
@@ -175,20 +198,37 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli) -> Result<()> {
+    if !matches!(
+        cli.command,
+        Command::Plug { .. } | Command::Unplug { .. } | Command::Mcp { .. }
+    ) {
+        plug::migrate();
+    }
     let cwd = env::current_dir()?;
     let mut stdout = io::stdout().lock();
+    let mut stderr = io::stderr();
     match cli.command {
-        Command::Graph { command } => run_graph(command, &cwd, &mut stdout),
-        Command::Node { command } => run_node(command, &cwd, &mut stdout),
-        Command::Name => print_lines(&mut stdout, &[short_name::short()]),
-        Command::Plug { agents, paths } => print_lines(&mut stdout, &plug::plug(&agents, &paths)?),
-        Command::Unplug { agents, paths } => {
-            print_lines(&mut stdout, &plug::unplug(&agents, &paths)?)
+        Command::Graph { command } => run_graph(command, &cwd, &mut stdout, &mut stderr),
+        Command::Node { command } => run_node(command, &cwd, &mut stdout, &mut stderr),
+        Command::Name => Ok(writeln!(stdout, "{}", short_name::short())?),
+        Command::Mcp {
+            instructions: true, ..
+        } => Ok(write!(stdout, "{}", mcp::INSTRUCTIONS)?),
+        Command::Mcp { session_pid, .. } => {
+            drop(stdout);
+            mcp::run(cwd, session_pid)
         }
+        Command::Plug { agents } => plug::plug(&agents, &mut stdout),
+        Command::Unplug { agents } => plug::unplug(&agents, &mut stdout),
     }
 }
 
-fn run_node(command: NodeCommand, cwd: &Path, stdout: &mut impl Write) -> Result<()> {
+fn run_node(
+    command: NodeCommand,
+    cwd: &Path,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> Result<()> {
     let nodes = node::discover_nodes(cwd);
     match command {
         NodeCommand::List { tag } => {
@@ -197,7 +237,7 @@ fn run_node(command: NodeCommand, cwd: &Path, stdout: &mut impl Write) -> Result
                 let node = match node::load(dir) {
                     Ok(node) => node,
                     Err(reason) => {
-                        eprintln!("warning: {}: {reason}", dir.display());
+                        writeln!(stderr, "warning: {}: {reason}", dir.display())?;
                         continue;
                     }
                 };
@@ -237,7 +277,16 @@ fn run_node(command: NodeCommand, cwd: &Path, stdout: &mut impl Write) -> Result
     Ok(())
 }
 
-fn run_graph(command: GraphCommand, cwd: &Path, stdout: &mut impl Write) -> Result<()> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per command, and each arm is short"
+)]
+fn run_graph(
+    command: GraphCommand,
+    cwd: &Path,
+    stdout: &mut impl Write,
+    stderr: &mut impl Write,
+) -> Result<()> {
     let graphs = node::discover_graphs(cwd);
     let find = |name: &str| {
         graphs
@@ -253,7 +302,11 @@ fn run_graph(command: GraphCommand, cwd: &Path, stdout: &mut impl Write) -> Resu
                         writeln!(stdout, "{}", path.display())?;
                     }
                 }
-                None => eprintln!("{} already exists", dir.join(".agent-graph").display()),
+                None => writeln!(
+                    stderr,
+                    "{} already exists",
+                    dir.join(".agent-graph").display()
+                )?,
             }
         }
         GraphCommand::List => {
@@ -266,7 +319,7 @@ fn run_graph(command: GraphCommand, cwd: &Path, stdout: &mut impl Write) -> Resu
                         graph.scope,
                         dir.display()
                     )?,
-                    Err(reason) => eprintln!("warning: {}: {reason}", dir.display()),
+                    Err(reason) => writeln!(stderr, "warning: {}: {reason}", dir.display())?,
                 }
             }
         }
@@ -287,9 +340,11 @@ fn run_graph(command: GraphCommand, cwd: &Path, stdout: &mut impl Write) -> Resu
                 .iter()
                 .filter(|vertex| vertex.subgraph.is_some())
             {
-                let node = node::load(&graph::node_dir(dir, vertex)).ok();
-                let count = node.as_ref().map_or(1, |node| node.count);
-                let model = node.and_then(|node| node.model).unwrap_or_default();
+                let node = node::load(&graph::node_dir(dir, vertex)).map_err(|reason| {
+                    anyhow!("node `{name}/{}` is not valid: {reason}", vertex.label)
+                })?;
+                let count = node.count;
+                let model = node.model.unwrap_or_default();
                 let lead = if vertex.lead { "lead" } else { "-" };
                 writeln!(
                     stdout,
@@ -327,18 +382,31 @@ fn run_graph(command: GraphCommand, cwd: &Path, stdout: &mut impl Write) -> Resu
             mermaid,
         } => {
             let gossip = topology::Gossip::read(&meta, &peers)?;
-            draw_topology(&graphs, &gossip, instance.as_deref(), &me, mermaid, stdout)?;
+            let home = env::var_os("HOME").map(PathBuf::from);
+            let (source, warnings) =
+                topology::draw(&graphs, home.as_deref(), &gossip, instance.as_deref(), &me)?;
+            write!(stdout, "{}", drawing(source, mermaid)?)?;
+            for warning in warnings {
+                writeln!(stderr, "warning: {warning}")?;
+            }
         }
         GraphCommand::NodeUp { name, label, pid } => {
             graph_node_up(&graphs, &name, label.as_deref(), pid, stdout)?;
         }
         GraphCommand::NodeDown { pid } => state::remove(pid)?,
+        GraphCommand::NodeRename { pid, title } => rename_node(pid, &title)?,
     }
     Ok(())
 }
 
-/// Print the graph of `<graph>/<node>`, then the node, and record both for
-/// the statusline when there is a pid.
+/// Set the shown name of the graph of the agent with `pid`.
+fn rename_node(pid: u32, title: &str) -> Result<()> {
+    if !short_name::is_title(title) {
+        bail!("bad name `{title}`, use only A-Z a-z 0-9 . _ @ / -, a letter or digit first");
+    }
+    state::rename(pid, title)
+}
+
 /// Find the folder of the node `<graph>/<node>`. Returns the graph name, the
 /// node name, the graph folder, and the node folder.
 fn find_graph_node<'a>(
@@ -359,6 +427,8 @@ fn find_graph_node<'a>(
     Ok((graph_name, node_name, graph_dir, dir))
 }
 
+/// Print the graph of `<graph>/<node>`, then the node, and record both for
+/// the statusline when there is a pid.
 fn graph_node_up(
     graphs: &BTreeMap<String, PathBuf>,
     name: &str,
@@ -371,8 +441,7 @@ fn graph_node_up(
         node::load(&dir).map_err(|reason| anyhow!("node `{name}` is not valid: {reason}"))?;
     let graph = graph::load(graph_dir)
         .map_err(|reason| anyhow!("graph `{graph_name}` is not valid: {reason}"))?;
-    let mut text = include::expand(graph_dir, &graph_dir.join("index.md"))?;
-    text += &include::expand(graph_dir, &dir.join("index.md"))?;
+    let text = node_text(graph_dir, &dir)?;
     if let Some(pid) = pid {
         state::write(pid, Some((graph_name, &graph)), (node_name, &node), label)?;
     }
@@ -380,35 +449,21 @@ fn graph_node_up(
     Ok(())
 }
 
-/// Draw the running graph `instance`, or the graph of `me`, and print its
-/// warnings to stderr.
-fn draw_topology(
-    graphs: &BTreeMap<String, PathBuf>,
-    gossip: &topology::Gossip,
-    instance: Option<&str>,
-    me: &str,
-    mermaid: bool,
-    stdout: &mut impl Write,
-) -> Result<()> {
-    let (source, warnings) = topology::draw(graphs, gossip, instance, me)?;
-    for warning in warnings {
-        eprintln!("warning: {warning}");
-    }
-    let mut text = if mermaid {
+/// The drawing of a Mermaid flowchart, or its source, with one line break at
+/// the end.
+fn drawing(source: String, mermaid: bool) -> Result<String> {
+    let text = if mermaid {
         source
     } else {
         topology::render_mermaid(&source)?
     };
-    if !text.ends_with('\n') {
-        text.push('\n');
-    }
-    write!(stdout, "{text}")?;
-    Ok(())
+    Ok(format!("{}\n", text.trim_end_matches('\n')))
 }
 
-fn print_lines(stdout: &mut impl Write, lines: &[String]) -> Result<()> {
-    for line in lines {
-        writeln!(stdout, "{line}")?;
-    }
-    Ok(())
+/// The body of the graph, then the body of one of its nodes, with their
+/// `@file` includes expanded.
+fn node_text(graph_dir: &Path, node_dir: &Path) -> Result<String> {
+    let graph = include::expand(graph_dir, &graph_dir.join("index.md"))?;
+    let node = include::expand(graph_dir, &node_dir.join("index.md"))?;
+    Ok(graph + &node)
 }
