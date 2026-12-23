@@ -1,6 +1,6 @@
 ---
 name: graph-init
-description: Create a starter `.agent-graph/` folder in the current project, with the squad1 and squad2 graphs (leader, workers, advisor), the pair graph (worker, advisor), the standalone worker and advisor nodes, and the qa, repro, perf, and review traits. Does nothing if the folder exists. Use when the user says "/graph-init", "init graph", or "set up agent graphs for this project".
+description: Create a starter `.agent-graph/` folder in the current project, with the squad1 and squad2 graphs (leader, workers, advisor), the pair graph (worker, advisor), and the standalone worker and advisor nodes. Does nothing if the folder exists. Use when the user says "/graph-init", "init graph", or "set up agent graphs for this project".
 allowed-tools: Bash(git rev-parse:*), Bash(agent-graph:*)
 ---
 
@@ -26,11 +26,6 @@ The defaults are:
 - Standalone nodes, outside of any graph:
   - `worker`: writes the code for a task and reports the result (model sonnet).
   - `advisor`: reviews a plan or a diff (model fable).
-- Traits:
-  - `qa`: runs the checks of the project and reports each result (workers).
-  - `repro`: writes a test that fails because of a bug (workers, writes).
-  - `perf`: measures the change against the base commit (workers).
-  - `review`: reviews a plan or a diff (advisors).
 
 ## Target
 

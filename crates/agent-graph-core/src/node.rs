@@ -13,8 +13,6 @@ pub struct Node {
     pub count: u32,
     /// The model the node prefers, matched against a peer's model.
     pub model: Option<String>,
-    /// The traits that the node can run.
-    pub traits: Vec<String>,
 }
 
 /// Graph folders in `.agent-graph/graphs/` from `start` up to `/`, by name.
@@ -34,7 +32,7 @@ pub fn discover_nodes(start: &Path) -> BTreeMap<String, PathBuf> {
 
 /// The subfolders of `.agent-graph/<kind>/` from `start` up to `/`, by name.
 /// The nearest one with a name wins.
-pub(crate) fn discover(start: &Path, kind: &str) -> BTreeMap<String, PathBuf> {
+fn discover(start: &Path, kind: &str) -> BTreeMap<String, PathBuf> {
     let mut found = BTreeMap::new();
     for level in start.ancestors() {
         // A missing or unreadable level has nothing for us; it must not stop
@@ -81,11 +79,6 @@ pub fn load(dir: &Path) -> Result<Node, String> {
         Some(value) => frontmatter::inline_list(value)
             .ok_or("tags must be an inline list, for example `tags: [a, b]`")?,
     };
-    let traits = match frontmatter.get("traits") {
-        None => Vec::new(),
-        Some(value) => frontmatter::inline_list(value)
-            .ok_or("traits must be an inline list, for example `traits: [qa]`")?,
-    };
     let count = match frontmatter.get("count") {
         None => 1,
         Some(value) => value
@@ -104,6 +97,5 @@ pub fn load(dir: &Path) -> Result<Node, String> {
         icon,
         count,
         model,
-        traits,
     })
 }
