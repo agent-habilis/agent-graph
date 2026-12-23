@@ -768,4 +768,7 @@ fn a_nickname_of_two_peers_gets_no_offer_and_no_invite() {
     assert_eq!(peers, ["cid"]);
     let error = invite(&lab.env("ann"), "worker", Some("bob")).unwrap_err();
     assert!(error.to_string().contains("not unique"), "{error}");
+    // Only the two of them are free: cid has the offer.
+    let none = invite(&lab.env("ann"), "worker", None).unwrap_err();
+    assert!(none.to_string().contains("no peer"), "{none}");
 }
