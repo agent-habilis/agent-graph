@@ -240,32 +240,57 @@ fn the_start_of_the_mcp_server_moves_no_skills_and_prints_only_the_protocol() {
     assert_eq!(tree(&home), before);
 }
 
-#[test]
-fn plug_finds_the_old_skills_in_home_when_the_environment_moves_an_agent() {
-    let (_tmp, home) = root();
-    let moved = [
-        ("CLAUDE_CONFIG_DIR", "claude", ".claude/skills"),
-        ("CODEX_HOME", "codex", ".codex/skills"),
-        ("PI_CODING_AGENT_DIR", "pi", ".pi/agent/skills"),
-    ];
+/// The variable, the folder that it names, and the skills and the config of
+/// the profile below `$HOME`.
+const MOVED: [(&str, &str, &str, &str); 3] = [
+    (
+        "CLAUDE_CONFIG_DIR",
+        "claude",
+        ".claude/skills",
+        ".claude.json",
+    ),
+    ("CODEX_HOME", "codex", ".codex/skills", ".codex/config.toml"),
+    (
+        "PI_CODING_AGENT_DIR",
+        "pi",
+        ".pi/agent/skills",
+        ".pi/agent/extensions/agent-graph/index.ts",
+    ),
+];
+
+/// The config of each moved profile, below the folder of its variable.
+const MOVED_CONFIGS: [&str; 3] = [
+    "claude/.claude.json",
+    "codex/config.toml",
+    "pi/extensions/agent-graph/index.ts",
+];
+
+/// Run `args` with each agent moved to a folder below `home/moved`.
+fn run_moved(home: &Path, path: &Path, args: &[&str]) -> Output {
     let mut command = Command::new(BIN);
     command
-        .arg("plug")
+        .args(args)
         .env_clear()
-        .env("HOME", &home)
-        .env("PATH", "/usr/bin")
-        .current_dir(&home);
-    for (variable, dir, skills) in moved {
-        let dir = home.join("moved").join(dir);
-        command.env(variable, &dir);
-        old_skills(&dir.join("skills"));
+        .env("HOME", home)
+        .env("PATH", path)
+        .current_dir(home);
+    for (variable, dir, ..) in MOVED {
+        command.env(variable, home.join("moved").join(dir));
+    }
+    command.output().unwrap()
+}
+
+/// The old skills of both profiles, and a key of the user in `.claude.json`.
+fn old_skills_of_both_profiles(home: &Path) {
+    for (_, dir, skills, _) in MOVED {
+        old_skills(&home.join("moved").join(dir).join("skills"));
         old_skills(&home.join(skills));
     }
+    write(&home.join(".claude.json"), r#"{"keep": 1}"#);
+}
 
-    let out = command.output().unwrap();
-
-    assert!(out.status.success(), "{out:?}");
-    for (_, dir, skills) in moved {
+fn assert_both_profiles_moved_to_the_server(home: &Path) {
+    for ((_, dir, skills, config), moved) in MOVED.into_iter().zip(MOVED_CONFIGS) {
         for root in [
             home.join("moved").join(dir).join("skills"),
             home.join(skills),
@@ -275,7 +300,82 @@ fn plug_finds_the_old_skills_in_home_when_the_environment_moves_an_agent() {
             }
             assert!(root.join("other").exists());
         }
+        for file in [home.join("moved").join(moved), home.join(config)] {
+            let text = fs::read_to_string(&file).unwrap_or_default();
+            assert!(text.contains("agent-graph"), "{}: {text}", file.display());
+        }
     }
+    assert_eq!(read_json(&home.join(".claude.json"))["keep"], 1);
+}
+
+#[test]
+fn plug_finds_the_old_skills_in_home_when_the_environment_moves_an_agent() {
+    let (_tmp, home) = root();
+    old_skills_of_both_profiles(&home);
+
+    let out = run_moved(&home, Path::new("/usr/bin"), &["plug"]);
+
+    assert!(out.status.success(), "{out:?}");
+    assert_both_profiles_moved_to_the_server(&home);
+}
+
+#[test]
+fn the_first_command_writes_the_entry_of_each_profile_that_has_old_skills() {
+    let (_tmp, home) = root();
+    old_skills_of_both_profiles(&home);
+    let bin = home.join("bin");
+    fs::create_dir_all(&bin).unwrap();
+    symlink(BIN, bin.join("agent-graph")).unwrap();
+
+    let out = run_moved(&home, &bin, &["name"]);
+
+    assert!(out.status.success(), "{out:?}");
+    assert_both_profiles_moved_to_the_server(&home);
+}
+
+/// The variable can name the folder that is the default one: the skills are
+/// then those of 2 configs.
+#[test]
+fn skills_that_2_configs_share_go_once_both_have_the_entry() {
+    let (_tmp, home) = root();
+    old_skills(&home.join(".claude/skills"));
+    let out = Command::new(BIN)
+        .args(["plug", "--agent", "claude-code"])
+        .env_clear()
+        .env("HOME", &home)
+        .env("PATH", "/usr/bin")
+        .env("CLAUDE_CONFIG_DIR", home.join(".claude"))
+        .current_dir(&home)
+        .output()
+        .unwrap();
+
+    assert!(out.status.success(), "{out:?}");
+    for config in [".claude.json", ".claude/.claude.json"] {
+        let entry = &read_json(&home.join(config))["mcpServers"]["agent-graph"];
+        assert_eq!(entry["args"], json!(["mcp"]), "{config}");
+    }
+    assert!(!home.join(".claude/skills/graph-up").exists());
+}
+
+#[test]
+fn unplug_touches_only_the_profile_of_the_environment() {
+    let (_tmp, home) = root();
+    for (_, _, skills, _) in MOVED {
+        old_skills(&home.join(skills));
+    }
+    write(
+        &home.join(".claude.json"),
+        r#"{"mcpServers": {"agent-graph": {}}}"#,
+    );
+
+    let out = run_moved(&home, Path::new("/usr/bin"), &["unplug"]);
+
+    assert!(out.status.success(), "{out:?}");
+    assert!(home.join(".claude/skills/graph-up").exists());
+    assert_eq!(
+        read_json(&home.join(".claude.json"))["mcpServers"]["agent-graph"],
+        json!({})
+    );
 }
 
 #[test]

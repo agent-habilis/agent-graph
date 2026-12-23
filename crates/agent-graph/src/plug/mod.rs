@@ -155,35 +155,45 @@ impl Homes {
         }
     }
 
-    /// The skills folders where an older `plug` can have written for `agent`.
-    /// It wrote below `$HOME` whatever the environment said, so an agent whose
-    /// folder is moved has two.
-    fn skill_roots(&self, agent: Agent) -> Vec<PathBuf> {
-        let below_home = match agent {
-            Agent::ClaudeCode => Some(".claude"),
-            Agent::Codex => Some(".codex"),
-            Agent::Pi => Some(".pi/agent"),
-            Agent::Agy | Agent::ClaudeDesktop | Agent::Cursor | Agent::OpenCode => None,
-        };
-        let mut roots = vec![self.agent_dir(agent).join("skills")];
-        roots.extend(below_home.map(|dir| self.home.join(dir).join("skills")));
-        roots.dedup();
-        roots
+    /// The skills folder of `agent` in this profile.
+    fn skills(&self, agent: Agent) -> PathBuf {
+        self.agent_dir(agent).join("skills")
+    }
+
+    /// The profile below `$HOME`: the one of an agent that runs without the
+    /// variables that move it. An older `plug` wrote its skills there,
+    /// whatever the environment said.
+    fn below_home(&self) -> Homes {
+        Homes {
+            home: self.home.clone(),
+            claude: None,
+            codex: None,
+            pi: None,
+        }
+    }
+
+    /// The profiles of `agent` that have old skills, of `self` and of the one
+    /// below `$HOME`. Each profile has its own skills and its own config.
+    fn retired_profiles<'homes>(
+        &'homes self,
+        below_home: &'homes Homes,
+        agent: Agent,
+    ) -> Vec<&'homes Homes> {
+        let mut profiles = vec![self];
+        if below_home.integration(agent) != self.integration(agent) {
+            profiles.push(below_home);
+        }
+        profiles.retain(|profile| profile.has_retired_skills(agent));
+        profiles
     }
 
     /// Remove the retired skills from `agent`. Returns how many there were.
     fn remove_retired_skills(&self, agent: Agent) -> Result<usize> {
-        let mut removed = 0;
-        for root in self.skill_roots(agent) {
-            removed += remove_listed_skills(&root)?;
-        }
-        Ok(removed)
+        remove_listed_skills(&self.skills(agent))
     }
 
     fn has_retired_skills(&self, agent: Agent) -> bool {
-        self.skill_roots(agent)
-            .iter()
-            .any(|root| root.join(SKILLS_MANIFEST).is_file())
+        self.skills(agent).join(SKILLS_MANIFEST).is_file()
     }
 }
 
@@ -600,7 +610,13 @@ pub(crate) fn plug(agents: &[Agent], stdout: &mut impl Write) -> Result<()> {
             writeln!(stdout, "skipped\t{label}\tnot detected")?;
             continue;
         }
-        match install(&homes, agent, &bin) {
+        // The profile of the environment gets the server. The one below
+        // `$HOME` gets it too when it has old skills, which go only then.
+        let below_home = homes.below_home();
+        let mut profiles = homes.retired_profiles(&below_home, agent);
+        profiles.retain(|profile| profile.integration(agent) != homes.integration(agent));
+        profiles.insert(0, &homes);
+        match install(&profiles, agent, &bin) {
             Ok(retired) => {
                 let integration = homes.integration(agent);
                 writeln!(
@@ -624,13 +640,20 @@ pub(crate) fn plug(agents: &[Agent], stdout: &mut impl Write) -> Result<()> {
     Ok(())
 }
 
-/// The old skills go only once the server is in, so that no agent is left with
-/// neither.
-fn install(homes: &Homes, agent: Agent, bin: &Bin) -> Result<usize> {
-    homes
-        .integration(agent)
-        .install(bin, &crate::mcp::tool_names())?;
-    retire(homes, agent)
+/// Write the entry into each profile, then remove the old skills of each. The
+/// skills go only once the server is in, so that no agent is left with
+/// neither, and 2 profiles can share a skills folder.
+fn install(profiles: &[&Homes], agent: Agent, bin: &Bin) -> Result<usize> {
+    for profile in profiles {
+        profile
+            .integration(agent)
+            .install(bin, &crate::mcp::tool_names())?;
+    }
+    let mut removed = 0;
+    for profile in profiles {
+        removed += retire(profile, agent)?;
+    }
+    Ok(removed)
 }
 
 /// Another program can write the config at the same time, so it is read
@@ -690,9 +713,11 @@ pub(crate) fn migrate() {
     let Ok(homes) = Homes::from_env(|key| std::env::var(key).ok()) else {
         return;
     };
-    let retired: Vec<Agent> = Agent::ALL
+    let below_home = homes.below_home();
+    let retired: Vec<(Agent, Vec<&Homes>)> = Agent::ALL
         .into_iter()
-        .filter(|&agent| homes.has_retired_skills(agent))
+        .map(|agent| (agent, homes.retired_profiles(&below_home, agent)))
+        .filter(|(_, profiles)| !profiles.is_empty())
         .collect();
     if retired.is_empty() {
         return;
@@ -704,8 +729,8 @@ pub(crate) fn migrate() {
     let Some(Ok(bin)) = installed_path(&exe, &path_var).map(|path| Bin::new(&path)) else {
         return;
     };
-    for agent in retired {
-        let _ = install(&homes, agent, &bin);
+    for (agent, profiles) in retired {
+        let _ = install(&profiles, agent, &bin);
     }
 }
 
