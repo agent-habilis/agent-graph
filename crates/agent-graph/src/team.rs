@@ -152,6 +152,13 @@ impl Running {
             && entry["node"] == node
     }
 
+    /// Whether a live peer other than `except` is in `node`.
+    fn is_held(&self, room: &Room, node: &str, except: Option<&str>) -> bool {
+        room.entries_of(&self.instance)
+            .iter()
+            .any(|(key, entry)| Some(*key) != except && self.holds(entry, node))
+    }
+
     fn folder(&self, env: &Env<'_>) -> Result<PathBuf> {
         topology::find_graph(
             &env.graphs(),
@@ -641,13 +648,15 @@ pub(crate) fn invite(env: &Env<'_>, node: &str, peer: Option<&str>) -> Result<St
     let dir = running.folder(env)?;
     let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
     let place = find_place(&places(&dir, &graph), node)?;
-    if place.lead
-        && room
-            .entries_of(&running.instance)
-            .iter()
-            .any(|(_, entry)| running.holds(entry, node))
-    {
+    if place.lead && running.is_held(&room, node, None) {
         bail!("{node} is the lead, and a graph has one lead peer: it talks to the user");
+    }
+    let is_offered = running
+        .offers(&session)
+        .iter()
+        .any(|(task, offered)| *offered == node && !task.is_over());
+    if place.lead && is_offered {
+        bail!("{node} is the lead, and an offer of it is open: a graph has one lead peer");
     }
     let free = free_peers(&room, &session, place.model.as_deref());
     let chosen = match peer {
@@ -762,6 +771,10 @@ fn accept_offer(
     };
     let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
     let place = find_place(&places(&dir, &graph), node)?;
+    // The inviter cannot see the offers of other sessions.
+    if place.lead && running.is_held(room, node, Some(&session.pubkey)) {
+        bail!("{node} is the lead, and another peer has it");
+    }
     let text = take_place(env, session, &running, &dir, &place, Some(&task.peer))?;
     let answered = || -> Result<String> {
         let mut title = String::new();

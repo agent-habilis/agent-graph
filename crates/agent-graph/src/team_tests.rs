@@ -887,3 +887,26 @@ fn a_graph_does_not_start_with_a_name_too_long_for_a_label() {
         join(&lab.env(&peer), &id).unwrap();
     }
 }
+
+#[test]
+fn a_graph_has_one_lead_while_its_offer_is_open() {
+    let lab = Lab::new(4_100_002_200, &["ann", "bob", "cid", "dan"]);
+    up(&lab.env("ann"), "squad", Some("worker"), Some("s1")).unwrap();
+    let offers = lab.offers();
+    assert_eq!(offers[0].1, "bob", "the lead goes to bob");
+
+    let error = invite(&lab.env("ann"), "lead", Some("dan")).unwrap_err();
+    assert!(error.to_string().contains("offer"), "{error}");
+
+    // Another session cannot see the offer of ann.
+    join(&lab.env("cid"), &offers[1].0).unwrap();
+    invite(&lab.env("cid"), "lead", Some("dan")).unwrap();
+    let second = lab.offers().pop().unwrap().0;
+    join(&lab.env("bob"), &offers[0].0).unwrap();
+
+    let declined = format!("{:#}", join(&lab.env("dan"), &second).unwrap_err());
+
+    assert!(declined.contains("lead"), "{declined}");
+    assert_eq!(lab.task_state(&second), "failed");
+    assert_eq!(lab.entry("dan")["instance"], Value::Null);
+}
