@@ -272,17 +272,16 @@ fn clear_state(session: &Session<'_>) -> Result<()> {
     session.merge_state(&json!({ "graph_files": null, "graph_candidates": null }))
 }
 
-/// Cancel each open offer of this session for the graph, and take its files out
-/// of the shared state.
+/// Cancel each open offer of this session for the graph, and take out of the
+/// shared state what the start and the offers put there.
 fn withdraw(session: &Session<'_>, running: &Running) -> Result<()> {
-    let offers = running.offers(session);
-    for (task, _) in offers.iter().filter(|(task, _)| !task.is_over()) {
-        session.cancel(task)?;
+    for (task, _) in running.offers(session) {
+        if !task.is_over() {
+            session.cancel(task)?;
+        }
     }
-    if !offers.is_empty() {
-        clear_state(session)?;
-    }
-    Ok(())
+    // Also without an offer: the start of a graph writes the state first.
+    clear_state(session)
 }
 
 /// Start `graph`: take one node, then offer the open places.

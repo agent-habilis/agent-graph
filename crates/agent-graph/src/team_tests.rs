@@ -1049,3 +1049,26 @@ fn a_join_waits_15_reads_for_the_files_of_the_graph() {
 
     join(&lab.env("bob"), &id).unwrap();
 }
+
+#[test]
+fn a_founder_that_loses_before_any_offer_leaves_nothing_in_the_state() {
+    let lab = Lab::new(4_100_003_100, &["zed", "bob"]);
+    up(&lab.env("zed"), "squad", None, Some("s1")).unwrap();
+    let hash = lab.entry("zed")["hash"].clone();
+    // As when the rival shows up between the write of the state and the offers.
+    lab.gossip.0.lock().unwrap().tasks.clear();
+    let left = json!({"graph_files": {"h": {}}, "graph_candidates": []});
+    patch(
+        &mut lab.gossip.0.lock().unwrap().state,
+        key("zed"),
+        &left.to_string(),
+    );
+    let rival = json!({"instance": "s1", "graph": "squad", "hash": hash, "node": "lead"});
+    lab.set_meta("bob", &rival.to_string());
+
+    let report = advance(&lab.env("zed")).unwrap();
+
+    assert!(report.contains("bob keeps it"), "{report}");
+    let slice = lab.gossip.0.lock().unwrap().state[&key("zed")].clone();
+    assert_eq!(slice, json!({}));
+}
