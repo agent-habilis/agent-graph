@@ -320,7 +320,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Move your running graph on: approve each peer that took its node, and offer a declined place to another peer that was there at the start. Call it when a message arrives on a task that you opened with a label that starts with `graph ·`. Safe to call again."
+        description = "Move your running graph on: approve each peer that took its node, and offer a declined place to another peer that was there at the start. Call it when a message arrives on a task that you opened with a label that starts with `graph ·`, and when a broadcast says that your graph is shown as another name. Safe to call again."
     )]
     async fn graph_advance(&self, Parameters(args): Parameters<DirArgs>) -> CallToolResult {
         self.work(args.dir, team::advance).await
