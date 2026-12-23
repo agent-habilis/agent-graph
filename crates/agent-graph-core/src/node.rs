@@ -36,9 +36,19 @@ impl fmt::Display for Count {
 
 /// Graph folders in `.agent-graph/graphs/` from `start` up to `/`, by name.
 /// A nearer folder shadows a farther one with the same name, valid or not.
+///
+/// The home folder can be a level, and there the graphs that peers sent are
+/// kept by their hash. Those, and a folder that starts with a dot, are not
+/// graphs of a project.
 #[must_use]
 pub fn discover_graphs(start: &Path) -> BTreeMap<String, PathBuf> {
-    discover(start, "graphs")
+    let mut found = discover(start, "graphs");
+    found.retain(|name, _| !name.starts_with('.') && !is_hash(name));
+    found
+}
+
+fn is_hash(name: &str) -> bool {
+    name.len() == 64 && name.chars().all(|digit| digit.is_ascii_hexdigit())
 }
 
 /// Standalone node folders in `.agent-graph/nodes/` from `start` up to `/`,

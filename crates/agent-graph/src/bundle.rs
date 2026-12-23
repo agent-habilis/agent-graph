@@ -378,4 +378,25 @@ mod tests {
 
         assert!(error.contains("more than"), "{error}");
     }
+
+    #[test]
+    fn a_received_graph_is_not_a_graph_of_a_project() {
+        let tmp = tempfile::tempdir().unwrap();
+        let graphs = tmp.path().join(".agent-graph/graphs");
+        let source = graphs.join("squad");
+        graph(&source);
+        let hash = graph::hash(&source).unwrap();
+        unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
+        graph(&graphs.join(".receiving-abc"));
+        graph(&graphs.join("A".repeat(64)));
+        // 64 characters that are not all hex are a name like any other.
+        graph(&graphs.join("g".repeat(64)));
+
+        let found = node::discover_graphs(tmp.path());
+
+        assert_eq!(
+            found.keys().collect::<Vec<_>>(),
+            [&"g".repeat(64), &"squad".to_string()]
+        );
+    }
 }
