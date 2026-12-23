@@ -1141,3 +1141,18 @@ fn graph_topology_looks_up_a_title_with_the_hash_that_it_draws() {
     );
     assert_eq!(hidden.status.code(), Some(1), "{}", stdout(&hidden));
 }
+
+/// The default name of a graph is a short hash, and most of them start with a
+/// digit.
+#[test]
+fn graph_topology_draws_the_peers_of_a_graph_whose_name_starts_with_a_digit() {
+    let graph = graph();
+    let meta = meta(&graph).replace("squad@main", "32e6594");
+
+    let out = run_topology(&graph, &meta, ROSTER, &["--me", ANN_KEY]);
+
+    assert!(out.status.success(), "{}", stderr(&out));
+    for text in ["32e6594", "lead · ann", "worker · bob", "assign a part"] {
+        assert!(stdout(&out).contains(text), "{text}: {}", stdout(&out));
+    }
+}

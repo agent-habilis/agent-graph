@@ -599,9 +599,15 @@ fn edges(graph: &Graph, ids: &BTreeMap<&str, Vec<String>>) -> String {
 }
 
 /// A Mermaid id: each character that is not alphanumeric becomes `_`, so
-/// that a `-` is not read as part of an arrow.
+/// that a `-` is not read as part of an arrow. The renderer drops a vertex whose
+/// id starts with a digit, as the short hash of an instance can, so a letter
+/// goes in front of it.
 fn mermaid_id(text: &str) -> String {
-    text.chars()
+    let letter = text.starts_with(|first: char| first.is_ascii_digit());
+    letter
+        .then_some('g')
+        .into_iter()
+        .chain(text.chars())
         .map(|char| {
             if char.is_ascii_alphanumeric() {
                 char
