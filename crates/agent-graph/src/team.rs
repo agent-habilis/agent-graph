@@ -865,7 +865,7 @@ fn accept_offer(
 /// Fetch the graph with this hash from the state slice of the inviter.
 fn receive(env: &Env<'_>, session: &Session<'_>, inviter: &str, hash: &str) -> Result<PathBuf> {
     // The state can arrive after the offer.
-    for attempt in 0..5 {
+    for attempt in 0..15 {
         if attempt > 0 {
             std::thread::sleep(env.pause);
         }

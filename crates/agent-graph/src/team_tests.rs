@@ -54,6 +54,8 @@ struct Shared {
     lingering: Vec<String>,
     /// The roster cannot be read after a peer returns a result.
     roster_fails_after_a_result: bool,
+    /// How many reads of the state see nothing yet: a slow arrival.
+    slow_state_reads: usize,
     /// The nicknames of the peers that went quiet.
     quiet: Vec<String>,
     meta: Map<String, Value>,
@@ -164,6 +166,10 @@ impl Run for FakeGossip {
             }
             ("meta", "get") => {
                 json!({"ok": true, "document": room.meta, "absent": room.absent})
+            }
+            ("state", "get") if room.slow_state_reads > 0 => {
+                room.slow_state_reads -= 1;
+                json!({"ok": true, "document": {}})
             }
             ("state", "get") => json!({"ok": true, "document": room.state}),
             ("meta", "merge") => {
@@ -1012,4 +1018,14 @@ fn a_roster_that_cannot_be_read_after_the_result_does_not_take_the_place() {
     assert!(!text.contains("is up:"), "{text}");
     assert_eq!(lab.entry("bob")["node"], "worker");
     assert_eq!(lab.task_state(&id), "input-required");
+}
+
+#[test]
+fn a_join_waits_15_reads_for_the_files_of_the_graph() {
+    let lab = Lab::new(4_100_002_900, &["ann", "bob"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    lab.gossip.0.lock().unwrap().slow_state_reads = 14;
+
+    join(&lab.env("bob"), &id).unwrap();
 }
