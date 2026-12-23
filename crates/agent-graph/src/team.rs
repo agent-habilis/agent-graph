@@ -399,7 +399,7 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     cancel_offers_to_the_gone(&session, &room, &running, &mut report)?;
     // The cancels changed the tasks, so read them again.
     let canceled = env.session()?;
-    let joined = settle_offers(env, &canceled, &running, &mut report)?;
+    let joined = settle_offers(env, &canceled, &room, &running, &mut report)?;
     let slice = session.state_of(&session.pubkey)?;
 
     let dir = running.folder(env)?;
@@ -486,16 +486,16 @@ fn cancel_offers_to_the_gone(
 fn settle_offers(
     env: &Env<'_>,
     session: &Session<'_>,
+    room: &Room,
     running: &Running,
     report: &mut String,
 ) -> Result<usize> {
     let mut joined = 0;
     for (task, node) in running.offers(session) {
-        let gone = !is_live(&session.room()?, &task.peer);
-        if task.is_over() || !task.review || gone {
+        if task.is_over() || !task.review || !is_live(room, &task.peer) {
             continue;
         }
-        let took = |room: &Room| running.is_place_taken(room, &task.peer, node);
+        let took = |fresh: &Room| running.is_place_taken(fresh, &task.peer, node);
         if took(&session.room_when(env.pause, took)?) {
             session.approve(task)?;
             joined += 1;
