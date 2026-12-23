@@ -448,7 +448,13 @@ fn earlier_founder<'room>(room: &'room Room, running: &Running, own: &str) -> Op
     let rank = |key: &str| (room.nickname_of(key).to_string(), key.to_string());
     room.entries_of(&running.instance)
         .into_iter()
-        .filter(|(key, entry)| *key != own && entry["invited_by"].is_null())
+        // As for a title, only an entry with a node of the same graph counts.
+        .filter(|(key, entry)| {
+            *key != own
+                && entry["invited_by"].is_null()
+                && entry["hash"] == running.hash.as_str()
+                && entry["node"].is_string()
+        })
         .map(|(key, _)| key)
         .find(|key| rank(key) < rank(own))
 }

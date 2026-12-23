@@ -830,3 +830,20 @@ fn an_offer_of_the_node_that_this_peer_holds_does_not_take_it_again() {
     assert_eq!(lab.entry("bob"), before, "joined_at stays");
     assert_eq!(lab.task_state(&again), "input-required", "handed in");
 }
+
+#[test]
+fn a_bare_entry_with_the_instance_is_no_rival_founder() {
+    let lab = Lab::new(4_100_001_700, &["zed", "bob", "cid"]);
+    up(&lab.env("zed"), "squad", None, Some("s1")).unwrap();
+    let hash = lab.entry("zed")["hash"].as_str().unwrap().to_string();
+    // No node, and another hash.
+    lab.set_meta("bob", r#"{"instance": "s1"}"#);
+    lab.set_meta("cid", r#"{"instance": "s1", "node": "lead", "hash": "0"}"#);
+    let report = advance(&lab.env("zed")).unwrap();
+    assert!(!report.contains("keeps it"), "{report}");
+    // The hash, and still no node.
+    lab.set_meta("bob", &json!({ "hash": hash }).to_string());
+    let still = advance(&lab.env("zed")).unwrap();
+    assert!(!still.contains("keeps it"), "{still}");
+    assert_eq!(lab.entry("zed")["instance"], "s1");
+}
