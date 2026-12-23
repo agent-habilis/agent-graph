@@ -56,7 +56,7 @@ async fn a_harness_finds_and_loads_graphs_over_stdio() {
         .output()
         .unwrap();
     assert_eq!(instructions.as_bytes(), printed.stdout);
-    assert_eq!(client.list_all_tools().await.unwrap().len(), 13);
+    assert_eq!(client.list_all_tools().await.unwrap().len(), 14);
     let prompts = client.list_all_prompts().await.unwrap();
     let mut names: Vec<&str> = prompts.iter().map(|prompt| prompt.name.as_str()).collect();
     names.sort_unstable();

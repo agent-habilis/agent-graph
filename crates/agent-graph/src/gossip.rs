@@ -5,6 +5,7 @@ use std::process::{Command, Stdio};
 use std::time::Duration;
 use std::{env, thread};
 
+use agent_graph_topology::Gossip;
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -275,6 +276,10 @@ pub(crate) struct Room {
 }
 
 impl Room {
+    pub(crate) fn graphs(&self) -> Gossip {
+        Gossip::new(self.meta.clone(), self.roster.clone())
+    }
+
     pub(crate) fn entry(&self, key: &str) -> &Value {
         &self.meta["document"][key]
     }

@@ -120,12 +120,24 @@ enum GraphCommand {
         #[arg(long)]
         pid: u32,
     },
+    /// Change the name that the statusline shows for the graph of an agent.
+    /// The instance name of the graph stays.
+    #[command(name = "node-rename")]
+    NodeRename {
+        /// The pid of the agent.
+        #[arg(long)]
+        pid: u32,
+        /// The new shown name: `A-Z a-z 0-9 . _ @ / -`, with a letter or a
+        /// digit first.
+        #[arg(long = "name")]
+        title: String,
+    },
     /// Draw the running graph: one box per peer in its node, and the
     /// edges between them. Prints one `warning:` line per problem to
     /// stderr.
     Topology {
-        /// The graph instance name, for example `squad1@main`. The default
-        /// is the graph of `--me`.
+        /// The graph instance name, for example `squad1@main`, or its title.
+        /// The default is the graph of `--me`.
         #[arg(long = "name")]
         instance: Option<String>,
         /// The output of `agent-gossip meta get`.
@@ -379,8 +391,17 @@ fn run_graph(
             graph_node_up(&graphs, &name, label.as_deref(), pid, stdout)?;
         }
         GraphCommand::NodeDown { pid } => state::remove(pid)?,
+        GraphCommand::NodeRename { pid, title } => rename_node(pid, &title)?,
     }
     Ok(())
+}
+
+/// Set the shown name of the graph of the agent with `pid`.
+fn rename_node(pid: u32, title: &str) -> Result<()> {
+    if !short_name::is_title(title) {
+        bail!("bad name `{title}`, use only A-Z a-z 0-9 . _ @ / -, a letter or digit first");
+    }
+    state::rename(pid, title)
 }
 
 /// Find the folder of the node `<graph>/<node>`. Returns the graph name, the

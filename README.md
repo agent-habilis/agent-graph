@@ -91,6 +91,17 @@ The lead node must have `count` 1.
 Every peer of a graph needs a version of `agent-graph` that knows `"*"`.
 An older binary fails `graph lint` on a graph with such a node, and `graph node-up` on the node, so a peer with it declines the offer. Only its `graph nodes` and `graph topology` go on, and show count 1.
 
+## Renaming a running graph
+
+The instance name of a running graph is its identity, and it does not change.
+The `graph_rename` tool gives the graph a title: the name that the statusline and `graph topology` show.
+It runs only when the user asks, and any peer of the graph can run it.
+It broadcasts the title, and each peer takes it with `graph_advance`. `graph_topology` warns about a peer that does not show it: rename again to the same title to repeat the broadcast.
+
+- A title has only `A-Z a-z 0-9 . _ @ / -`, starts with a letter or a digit, and is not the name or title of another graph in the gossip.
+- Where a tool or `graph topology` takes the name of a running graph, it takes the title too. An instance name wins over a title. A title of two graphs is an error.
+- A peer without agent-graph takes the title, but it has no statusline record to change.
+
 ## Discovery
 
 `agent-graph` reads `.agent-graph/graphs/` and `.agent-graph/nodes/` in the current directory and in each parent directory, up to `/`.
@@ -108,6 +119,7 @@ agent-graph graph init [<dir>]             # write the default graphs and nodes 
 agent-graph graph node-up squad1/worker    # the body of the graph, then the body of the node
 agent-graph graph node-up squad1/worker --pid N  # also write /tmp/agent-graph/N.json for the statusline
 agent-graph graph node-down --pid N        # remove /tmp/agent-graph/N.json
+agent-graph graph node-rename --pid N --name T # set the shown name; fails with no state file
 agent-graph graph topology [--name N] --meta F --peers F --me KEY   # draw the running graph from gossip meta JSON; --mermaid for the source
 agent-graph node list                      # standalone nodes: name<TAB>description<TAB>tags<TAB>path
 agent-graph node list --tag '^go$'         # only nodes with a tag that matches the regex
@@ -154,6 +166,8 @@ In `index.md`, a line that contains only `@<path>` is replaced with the body of 
 {"name":"a3f9c1d","node":"worker","node_icon":"󱌢","pid":123}
 ```
 
+After `graph node-rename`, `name` is the title and `instance` holds the instance name. A later `graph node-up` with that instance name keeps the title.
+
 `pid` is the Claude Code process. A statusline script gets the same pid as its parent process.
 The `graph` key is the `title` of the graph, or its folder name when it has no title.
 A graph or node without an `icon` has no icon key.
@@ -167,10 +181,11 @@ Run `plug` once. An upgrade needs no command.
 |---|---|
 | `graph_list`, `graph_show`, `graph_lint` | Find, read, and check graphs and standalone nodes. |
 | `graph_init` | Write the starter `.agent-graph/` folder. |
-| `graph_up` | Start a graph: take one node, and offer each open place to a free peer. |
+| `graph_up` | Start a graph: take one node, and offer each open place to a free peer that is in the gossip. |
 | `graph_join` | Take the node of an offer, by the id of its gossip task. |
-| `graph_advance` | Approve the peers that took their node, and offer the places that are open. |
+| `graph_advance` | Approve the peers that took their node, and offer a declined place to another peer. |
 | `graph_invite` | Offer a node to one more peer. |
+| `graph_rename` | Change the shown name of the running graph. |
 | `graph_topology` | Draw the running graph. |
 | `graph_leave`, `graph_down` | Leave the graph, or stop it for every peer. |
 | `node_up`, `node_down` | Take or leave a standalone node. |

@@ -7,6 +7,7 @@ A node offer is a gossip task with a label that starts with `graph ·`. Do not a
 - You receive a new one: call `graph_join` with the id of the task, at once and without a question to the user. If it says that it declined, do nothing more.
 - A message arrives on one that you sent: call `graph_advance`. It approves the result, and it offers a declined place to another peer.
 - A peer joins the gossip after the start of your graph: do nothing. It gets a node only when the user asks for `graph_invite`.
+- A broadcast says that your graph is now shown as another name: call `graph_advance`. Rename a graph yourself only when the user asks: `graph_rename`.
 - A broadcast says that your graph is down: call `graph_leave` with the name of that graph.
 
 While you are in a node, act as its text says, and obey each item of each `## Boundaries` section of the node and of its graph. If a request of the user breaks a boundary, say which one, and ask before you go on. After `graph_leave`, the boundaries do not apply any more.

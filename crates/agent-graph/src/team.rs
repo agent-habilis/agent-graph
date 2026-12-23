@@ -49,7 +49,8 @@ impl<'run> Env<'run> {
 fn cleared() -> Value {
     json!({
         "instance": null, "graph": null, "hash": null, "node": null, "leader": null,
-        "invited_by": null, "joined_at": null, "verified": null, "status": "idle"
+        "invited_by": null, "joined_at": null, "verified": null, "title": null,
+        "renamed_at": null, "status": "idle"
     })
 }
 
@@ -172,6 +173,12 @@ impl Running {
     }
 }
 
+fn now() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_secs())
+}
+
 /// Take a node: write the meta entry and the statusline record. Returns the
 /// text of the graph and of the node, which the agent acts on.
 fn take_place(
@@ -187,9 +194,6 @@ fn take_place(
     let node =
         node::load(&node_dir).map_err(|reason| anyhow!("the node is not valid: {reason}"))?;
     let text = node_text(dir, &node_dir)?;
-    let now = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |elapsed| elapsed.as_secs());
     // Each field of the graph is in the patch, so nothing of an earlier one stays.
     session.merge_meta(&json!({
         "nickname": session.nickname,
@@ -199,8 +203,10 @@ fn take_place(
         "node": place.id,
         "leader": place.lead.then_some(true),
         "invited_by": inviter,
-        "joined_at": now,
+        "joined_at": now(),
         "verified": null,
+        "title": null,
+        "renamed_at": null,
         "status": "busy",
     }))?;
     state::write(
@@ -210,6 +216,30 @@ fn take_place(
         Some(&running.instance),
     )?;
     Ok(text)
+}
+
+/// Show the title of the graph, if a peer renamed it: in the own meta entry,
+/// for the peers that read it, and in the statusline.
+fn take_title(
+    env: &Env<'_>,
+    session: &Session<'_>,
+    room: &Room,
+    running: &Running,
+    report: &mut String,
+) -> Result<()> {
+    let graphs = room.graphs();
+    let Some((title, renamed_at)) = graphs.title(&running.instance, &running.hash) else {
+        return Ok(());
+    };
+    let own = room.entry(&session.pubkey);
+    if own["title"] != title || own["renamed_at"] != renamed_at {
+        session.merge_meta(&json!({ "title": title, "renamed_at": renamed_at }))?;
+    }
+    writeln!(report, "shown as: {title}")?;
+    if let Err(error) = state::rename(env.pid, title) {
+        writeln!(report, "the statusline keeps the old name: {error:#}")?;
+    }
+    Ok(())
 }
 
 fn give_up_place(env: &Env<'_>, session: &Session<'_>) -> Result<()> {
@@ -280,7 +310,7 @@ pub(crate) fn up(
             "this agent is in graph {current}: call graph_advance to go on, or graph_leave first"
         );
     }
-    if !room.entries_of(&running.instance).is_empty() {
+    if room.graphs().is_name_taken(&running.instance, None) {
         bail!(
             "graph {} runs already: a peer of it can call graph_invite",
             running.instance
@@ -331,6 +361,7 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     }
 
     let mut report = String::new();
+    take_title(env, &session, &room, &running, &mut report)?;
     let joined = settle_offers(env, &session, &running, &mut report)?;
     let slice = session.state_of(&session.pubkey)?;
 
@@ -507,7 +538,7 @@ fn offer_open_places(
             .take(open)
             .collect();
         for peer in &chosen {
-            send_offer(&session, running, dir, place, peer)?;
+            send_offer(&session, &room, running, dir, place, peer)?;
             writeln!(report, "offered: {} to {peer}", place.id)?;
         }
         let left = open - chosen.len();
@@ -525,6 +556,7 @@ fn offer_open_places(
 /// Put the files of the graph into the own state slice, then open the task.
 fn send_offer(
     session: &Session<'_>,
+    room: &Room,
     running: &Running,
     dir: &Path,
     place: &Place,
@@ -535,14 +567,16 @@ fn send_offer(
     session.open_task(
         peer,
         &label(&running.instance, &place.id),
-        &offer_text(session, running, place),
+        &offer_text(session, room, running, place),
     )
 }
 
 /// The brief of a node offer. The label and the meta entry of the inviter say
 /// everything that `graph_join` needs. The numbered steps are for a peer that
 /// has only the agent-gossip tools.
-fn offer_text(session: &Session<'_>, running: &Running, place: &Place) -> String {
+fn offer_text(session: &Session<'_>, room: &Room, running: &Running, place: &Place) -> String {
+    let graphs = room.graphs();
+    let title = graphs.title(&running.instance, &running.hash);
     let entry = json!({
         "nickname": "<your nickname>",
         "instance": running.instance,
@@ -552,6 +586,8 @@ fn offer_text(session: &Session<'_>, running: &Running, place: &Place) -> String
         "leader": place.lead.then_some(true),
         "invited_by": session.nickname,
         "verified": false,
+        "title": title.map(|(title, _)| title),
+        "renamed_at": title.map(|(_, renamed_at)| renamed_at),
         "status": "busy",
     });
     format!(
@@ -603,7 +639,7 @@ pub(crate) fn invite(env: &Env<'_>, node: &str, peer: Option<&str>) -> Result<St
             .next()
             .context("no peer of the gossip is free")?,
     };
-    send_offer(&session, &running, &dir, &place, &chosen)?;
+    send_offer(&session, &room, &running, &dir, &place, &chosen)?;
     Ok(format!(
         "offered: {node} of graph {} to {chosen}. Call graph_advance when a message on this offer arrives.",
         running.instance
@@ -663,10 +699,12 @@ fn accept_offer(
     let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
     let place = find_place(&places(&dir, &graph), node)?;
     let text = take_place(env, session, &running, &dir, &place, Some(&task.peer))?;
+    let mut title = String::new();
+    take_title(env, session, room, &running, &mut title)?;
     session.hand_in(task, &format!("loaded {node}"))?;
     let peers = roster_text(&session.room()?, &running);
     Ok(format!(
-        "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{peers}\n{}",
+        "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{title}{peers}\n{}",
         act_as(&text)
     ))
 }
@@ -702,7 +740,7 @@ pub(crate) fn leave(env: &Env<'_>, only: Option<&str>) -> Result<String> {
         return Ok("This agent is in no graph.".to_string());
     };
     if let Some(only) = only
-        && only != current
+        && room.graphs().instance(only, &session.pubkey)? != current
     {
         return Ok(format!(
             "This agent is in graph {current}, not in {only}. It stays."
@@ -726,6 +764,8 @@ pub(crate) fn down(env: &Env<'_>, instance: Option<&str>) -> Result<String> {
         .or(own)
         .context("this agent is in no graph: give the name of the graph")?;
     check_name(instance)?;
+    let graphs = room.graphs();
+    let instance = graphs.instance(instance, &session.pubkey)?;
     let others = room
         .entries_of(instance)
         .into_iter()
@@ -748,6 +788,62 @@ pub(crate) fn down(env: &Env<'_>, instance: Option<&str>) -> Result<String> {
     ))
 }
 
+/// Change the shown name of the graph of this session. Its instance name is its
+/// identity, and it stays. The same title again repeats the broadcast.
+pub(crate) fn rename(env: &Env<'_>, title: &str) -> Result<String> {
+    if !short_name::is_title(title) {
+        bail!("bad name `{title}`: use only A-Z a-z 0-9 . _ @ / -, a letter or a digit first");
+    }
+    let session = env.session()?;
+    let room = session.room()?;
+    let running = Running::of(room.entry(&session.pubkey)).context("this agent is in no graph")?;
+    let instance = &running.instance;
+    let graphs = room.graphs();
+    if graphs.is_name_taken(title, Some(instance)) {
+        bail!("another graph in the gossip has the name {title}: pick another one");
+    }
+    let now = now();
+    let renamed_at = match graphs.title(instance, &running.hash) {
+        Some((shown, renamed_at)) if shown == title => renamed_at,
+        Some((_, renamed_at)) => now.max(renamed_at + 1),
+        None if title == instance => return Ok(format!("Graph {instance} has that name already.")),
+        None => now,
+    };
+    // The peers ignore a time that is too far ahead of their clock.
+    let latest = now + topology::RENAMED_AT_SLACK;
+    if renamed_at > latest {
+        bail!(
+            "the last rename is ahead of this clock: try again in {} s",
+            renamed_at - latest
+        );
+    }
+    let patch = json!({ "title": title, "renamed_at": renamed_at });
+    session.merge_meta(&patch)?;
+    let mut report = format!("Graph {instance} is now shown as {title}.\n");
+    if let Err(error) = state::rename(env.pid, title) {
+        writeln!(report, "the statusline keeps the old name: {error:#}")?;
+    }
+    let others: Vec<&str> = room
+        .entries_of(instance)
+        .into_iter()
+        .filter(|(key, entry)| {
+            *key != session.pubkey && (entry["title"] != title || entry["renamed_at"] != renamed_at)
+        })
+        .map(|(key, _)| room.nickname_of(key))
+        .collect();
+    if !others.is_empty() {
+        session.broadcast(&format!(
+            "graph {instance} is now shown as {title}. Only the shown name changes: your node stays. Each peer of {instance}, without a question to your user: call the agent-graph tool graph_advance, and again if it does not say \"shown as: {title}\". Without that tool, call apply_meta_merge: {patch}"
+        ))?;
+        writeln!(
+            report,
+            "told: {}. graph_topology warns about a peer that does not show the name yet.",
+            others.join(", ")
+        )?;
+    }
+    Ok(report)
+}
+
 /// Draw a running graph, and list its problems.
 pub(crate) fn draw(env: &Env<'_>, instance: Option<&str>, mermaid: bool) -> Result<String> {
     let session = env.session()?;
@@ -755,7 +851,7 @@ pub(crate) fn draw(env: &Env<'_>, instance: Option<&str>, mermaid: bool) -> Resu
     if instance.is_none() && room.entry(&session.pubkey)["instance"].is_null() {
         bail!("this agent is in no graph: give the name of the graph");
     }
-    let gossip = topology::Gossip::new(room.meta, room.roster);
+    let gossip = room.graphs();
     let (source, warnings) = topology::draw(
         &env.graphs(),
         Some(&env.home),

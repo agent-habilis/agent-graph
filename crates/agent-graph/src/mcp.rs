@@ -106,7 +106,8 @@ struct JoinArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct TopologyArgs {
-    /// The name of the running graph. Default: the graph that you are in.
+    /// The name of the running graph, or the name that `graph_rename` gave it.
+    /// Default: the graph that you are in.
     name: Option<String>,
     /// Return the Mermaid source instead of the drawing.
     mermaid: Option<bool>,
@@ -117,8 +118,16 @@ struct TopologyArgs {
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
 #[serde(deny_unknown_fields)]
 struct NameArgs {
-    /// The name of the running graph. Default: the graph that you are in.
+    /// The name of the running graph, or the name that `graph_rename` gave it.
+    /// Default: the graph that you are in.
     name: Option<String>,
+}
+
+#[derive(Debug, Deserialize, schemars::JsonSchema)]
+#[serde(deny_unknown_fields)]
+struct RenameArgs {
+    /// The new shown name: `A-Z a-z 0-9 . _ @ / -`, a letter or a digit first.
+    name: String,
 }
 
 #[derive(Debug, Deserialize, schemars::JsonSchema)]
@@ -316,6 +325,14 @@ impl Server {
             team::invite(env, &args.node, args.peer.as_deref())
         })
         .await
+    }
+
+    #[tool(
+        description = "Change the shown name of your running graph, in the statusline and the drawing of every peer. The graph goes on. Use only when the user asks for it. If a peer still shows the old name, call it again with the same name."
+    )]
+    async fn graph_rename(&self, Parameters(args): Parameters<RenameArgs>) -> CallToolResult {
+        self.work(None, move |env| team::rename(env, &args.name))
+            .await
     }
 
     #[tool(

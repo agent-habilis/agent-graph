@@ -605,3 +605,68 @@ fn a_star_node_gets_peers_only_by_an_invite() {
     let drawing = draw(&lab.env("ann"), None, false).unwrap();
     assert!(!drawing.contains("warning:"), "{drawing}");
 }
+
+#[test]
+fn a_rename_reaches_each_peer_and_the_ones_that_join_later() {
+    let lab = Lab::new(4_100_001_000, &["ann", "bob", "cid"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let offers = lab.offers();
+    join(&lab.env("bob"), &offers[0].0).unwrap();
+    let shown = |nickname: &str| {
+        let file = format!("/tmp/agent-graph/{}.json", lab.env(nickname).pid);
+        let state: Value = serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap();
+        state["name"].clone()
+    };
+
+    let report = rename(&lab.env("ann"), "billing").unwrap();
+    assert!(report.contains("told: bob."), "{report}");
+    assert_eq!(shown("bob"), "s1");
+    let synced = advance(&lab.env("bob")).unwrap();
+    assert!(synced.contains("shown as: billing"), "{synced}");
+    // This peer took its offer after the rename.
+    join(&lab.env("cid"), &offers[1].0).unwrap();
+    for nickname in ["ann", "bob", "cid"] {
+        assert_eq!(shown(nickname), "billing", "{nickname}");
+        assert_eq!(lab.entry(nickname)["title"], "billing");
+        assert_eq!(lab.entry(nickname)["instance"], "s1");
+    }
+    let drawing = draw(&lab.env("ann"), Some("billing"), false).unwrap();
+    assert!(!drawing.contains("warning:"), "{drawing}");
+
+    // Two renames in one second: the later one still wins.
+    rename(&lab.env("bob"), "payments").unwrap();
+    advance(&lab.env("ann")).unwrap();
+    assert_eq!(shown("ann"), "payments");
+
+    down(&lab.env("ann"), Some("payments")).unwrap();
+    assert_eq!(
+        lab.entry("ann"),
+        json!({"nickname": "ann", "status": "idle"})
+    );
+    leave(&lab.env("bob"), Some("s1")).unwrap();
+    assert_eq!(lab.entry("bob")["title"], Value::Null);
+}
+
+#[test]
+fn a_rename_needs_a_good_and_free_name() {
+    let lab = Lab::new(4_100_001_100, &["ann", "bob"]);
+    assert!(rename(&lab.env("ann"), "x").is_err(), "ann is in no graph");
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    lab.set_meta(
+        "bob",
+        r#"{"instance": "other", "node": "x", "title": "taken"}"#,
+    );
+
+    for (name, reason) in [
+        ("-x", "bad name"),
+        ("a'b", "bad name"),
+        ("other", "another graph"),
+        ("taken", "another graph"),
+    ] {
+        let error = rename(&lab.env("ann"), name).unwrap_err().to_string();
+        assert!(error.contains(reason), "{name}: {error}");
+    }
+    let same = rename(&lab.env("ann"), "s1").unwrap();
+    assert!(same.contains("already"), "{same}");
+    assert_eq!(lab.entry("ann")["title"], Value::Null);
+}
