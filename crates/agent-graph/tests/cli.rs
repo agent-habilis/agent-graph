@@ -1126,3 +1126,17 @@ fn graph_lint_refuses_a_node_name_that_a_peer_refuses() {
     }
     assert!(!report.contains("user or other graph"), "{report}");
 }
+
+/// The hash of a graph does not cover a `.DS_Store`, so no text comes from one.
+#[test]
+fn node_up_refuses_to_include_a_ds_store() {
+    let (_tmp, root) = root();
+    let dir = node(&root, "a", &index("a", None, "@.DS_Store\n"));
+    write(&dir.join(".DS_Store"), "text\n");
+
+    let out = run(&root, &["node", "up", "a"]);
+
+    assert!(!out.status.success(), "{}", stdout(&out));
+    assert!(stderr(&out).contains(".DS_Store"), "{}", stderr(&out));
+    assert_eq!(stdout(&out), "");
+}

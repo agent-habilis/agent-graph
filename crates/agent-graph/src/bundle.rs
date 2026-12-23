@@ -50,6 +50,15 @@ fn received_dir(home: &Path, hash: &str) -> Result<PathBuf> {
 /// files are used only if they have the hash that the running graph has.
 pub(crate) fn unpack(home: &Path, hash: &str, files: &Files) -> Result<PathBuf> {
     let target = received_dir(home, hash)?;
+    // The hash does not cover a `.DS_Store`, so a peer could send any text in
+    // one.
+    if let Some(name) = files.keys().find(|name| {
+        Path::new(name)
+            .file_name()
+            .is_some_and(|file| file == ".DS_Store")
+    }) {
+        bail!("the graph has a file that is not part of a graph: {name:?}");
+    }
     // Another session of this home may have received it already.
     if has_hash(&target, hash) {
         check(&target, files)?;
@@ -379,5 +388,27 @@ mod tests {
             found.keys().collect::<Vec<_>>(),
             [&"g".repeat(64), &"squad".to_string()]
         );
+    }
+
+    #[test]
+    fn a_ds_store_from_a_peer_is_refused_and_one_on_disk_is_not() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("squad");
+        graph(&source);
+        let hash = graph::hash(&source).unwrap();
+        let files = pack(&source).unwrap();
+
+        // The hash does not cover it, so each peer could get another text.
+        for name in [".DS_Store", "nodes/worker/.DS_Store"] {
+            let mut sent = files.clone();
+            sent.insert(name.to_string(), "text".to_string());
+            let error = unpack(tmp.path(), &hash, &sent).unwrap_err();
+            assert!(error.to_string().contains(".DS_Store"), "{error}");
+        }
+
+        // macOS writes one into a folder that a user looks at.
+        let target = unpack(tmp.path(), &hash, &files).unwrap();
+        fs::write(target.join(".DS_Store"), [0, 0xff]).unwrap();
+        unpack(tmp.path(), &hash, &files).unwrap();
     }
 }

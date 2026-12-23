@@ -62,6 +62,17 @@ fn resolve(root: &Path, from: &Path, target: &str) -> Result<PathBuf> {
     let path = joined
         .canonicalize()
         .with_context(|| format!("include `@{target}` in {} not found", relative(root, from)))?;
+    // The hash of a graph does not cover these files, so their text could
+    // differ between peers.
+    if path
+        .file_name()
+        .is_some_and(|name| name.eq_ignore_ascii_case(".DS_Store"))
+    {
+        bail!(
+            "include `@{target}` in {} is a .DS_Store file, which is not part of a graph",
+            relative(root, from)
+        );
+    }
     if !path.starts_with(root) {
         bail!(
             "include `@{target}` in {} is outside the graph folder",
