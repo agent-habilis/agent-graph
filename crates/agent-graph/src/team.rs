@@ -845,9 +845,14 @@ fn accept_offer(
         let mut title = String::new();
         take_title(env, session, room, &running, &mut title)?;
         session.hand_in(task, &format!("loaded {node}"))?;
-        let peers = roster_text(&session.room()?, &running);
+        // The inviter has the result, so nothing from here on gives the place
+        // up. The text does without the roster line when it cannot be read.
+        let peers = session
+            .room()
+            .map(|after| format!("{}\n", roster_text(&after, &running)))
+            .unwrap_or_default();
         Ok(format!(
-            "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{title}{peers}\n{}",
+            "You are in node {node} of graph {instance}, and the offer is answered: send nothing more on it.\n{title}{peers}{}",
             act_as(&text)
         ))
     };

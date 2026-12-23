@@ -52,6 +52,8 @@ struct Shared {
     absent: Vec<String>,
     /// The session keys of the absent peers that the roster still lists.
     lingering: Vec<String>,
+    /// The roster cannot be read after a peer returns a result.
+    roster_fails_after_a_result: bool,
     /// The nicknames of the peers that went quiet.
     quiet: Vec<String>,
     meta: Map<String, Value>,
@@ -153,7 +155,13 @@ impl Run for FakeGossip {
                 let pid: u32 = flag("--session-pid").unwrap().parse()?;
                 json!({"ok": true, "sessions": room.sessions_of(pid)})
             }
-            ("peers", _) => json!({"ok": true, "peers": room.peers_of(&own)}),
+            ("peers", _) => {
+                let handed_in = room.tasks.iter().any(|task| task.review);
+                if room.roster_fails_after_a_result && handed_in {
+                    bail!("agent-gossip peers: the daemon is busy");
+                }
+                json!({"ok": true, "peers": room.peers_of(&own)})
+            }
             ("meta", "get") => {
                 json!({"ok": true, "document": room.meta, "absent": room.absent})
             }
@@ -989,4 +997,19 @@ fn an_offer_to_a_quiet_peer_stays() {
     assert!(!report.contains("canceled"), "{report}");
     assert!(!report.contains("offered"), "{report}");
     assert_eq!(lab.task_state(&offers[0].0), "submitted");
+}
+
+#[test]
+fn a_roster_that_cannot_be_read_after_the_result_does_not_take_the_place() {
+    let lab = Lab::new(4_100_002_800, &["ann", "bob"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let (id, _) = lab.offers().remove(0);
+    lab.gossip.0.lock().unwrap().roster_fails_after_a_result = true;
+
+    let text = join(&lab.env("bob"), &id).unwrap();
+
+    assert!(text.contains("WORKER TEXT"), "{text}");
+    assert!(!text.contains("is up:"), "{text}");
+    assert_eq!(lab.entry("bob")["node"], "worker");
+    assert_eq!(lab.task_state(&id), "input-required");
 }
