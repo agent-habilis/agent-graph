@@ -1,5 +1,6 @@
 //! Drives `agent-graph mcp` over stdio, as a harness does.
 
+use std::fs;
 use std::path::Path;
 use std::process::Command;
 
@@ -14,10 +15,10 @@ const BIN: &str = env!("CARGO_BIN_EXE_agent-graph");
 /// Above the pids that macOS and Linux give.
 const PID: &str = "4100001000";
 
-async fn connect(cwd: &Path) -> RunningService<RoleClient, ()> {
+async fn connect(cwd: &Path, pid: &str) -> RunningService<RoleClient, ()> {
     let mut command = tokio::process::Command::new(BIN);
     command
-        .args(["mcp", "--session-pid", PID])
+        .args(["mcp", "--session-pid", pid])
         .current_dir(cwd)
         // No agent-gossip on this PATH, so no call reaches a gossip of the machine.
         .env("PATH", "/usr/bin")
@@ -47,7 +48,7 @@ async fn call(
 async fn a_harness_finds_and_loads_graphs_over_stdio() {
     let tmp = TempDir::new().unwrap();
     let project = tmp.path().canonicalize().unwrap();
-    let client = connect(&project).await;
+    let client = connect(&project, PID).await;
 
     let info = client.peer_info().unwrap();
     let instructions = info.instructions.clone().unwrap();
@@ -108,5 +109,29 @@ async fn a_harness_finds_and_loads_graphs_over_stdio() {
     let (failed, text) = call(&client, "graph_list", json!({"dir": "relative"})).await;
     assert!(failed && text.contains("absolute"), "{text}");
 
+    client.cancel().await.unwrap();
+}
+
+#[tokio::test]
+async fn a_node_of_a_graph_is_not_left_or_replaced_by_the_standalone_node_tools() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().canonicalize().unwrap();
+    let pid = "4100001001";
+    let client = connect(&project, pid).await;
+    call(&client, "graph_init", json!({"dir": project})).await;
+    let state = Path::new("/tmp/agent-graph").join(format!("{pid}.json"));
+    fs::create_dir_all(state.parent().unwrap()).unwrap();
+    let record = r#"{"graph":"pair","node":"worker","pid":4100001001}"#;
+    fs::write(&state, record).unwrap();
+
+    let up = call(&client, "node_up", json!({"node": "worker"})).await;
+    let down = call(&client, "node_down", json!({})).await;
+
+    let kept = fs::read_to_string(&state);
+    let _ = fs::remove_file(&state);
+    for (failed, text) in [up, down] {
+        assert!(failed && text.contains("graph_leave"), "{text}");
+    }
+    assert_eq!(kept.unwrap(), record);
     client.cancel().await.unwrap();
 }

@@ -238,6 +238,15 @@ fn list(env: &team::Env<'_>) -> Result<String> {
     ))
 }
 
+/// The node tools are for a standalone node: a node of a graph has a meta
+/// entry in the gossip too, which only `graph_leave` clears.
+fn standalone_only(pid: u32) -> Result<()> {
+    if crate::state::is_in_graph(pid) {
+        bail!("you are in a node of a graph: call graph_leave first");
+    }
+    Ok(())
+}
+
 fn show(env: &team::Env<'_>, graph: &str) -> Result<String> {
     let name = || graph.to_string();
     let nodes =
@@ -366,6 +375,7 @@ impl Server {
     )]
     async fn node_up(&self, Parameters(args): Parameters<NodeUpArgs>) -> CallToolResult {
         self.work(args.dir, move |env| {
+            standalone_only(env.pid)?;
             let command = NodeCommand::Up {
                 name: args.node,
                 label: args.name,
@@ -381,6 +391,7 @@ impl Server {
     )]
     async fn node_down(&self, Parameters(NoArgs {}): Parameters<NoArgs>) -> CallToolResult {
         self.work(None, |env| {
+            standalone_only(env.pid)?;
             crate::state::remove(env.pid)?;
             Ok("Left the node. Stop acting as it.".to_string())
         })

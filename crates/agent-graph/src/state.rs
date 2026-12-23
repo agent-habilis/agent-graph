@@ -62,6 +62,12 @@ pub(crate) fn rename(pid: u32, title: &str) -> Result<()> {
     store(pid, state)
 }
 
+/// Whether the record of `pid` is of a node of a graph. A file that cannot be
+/// read is not: the tools of a standalone node then replace or remove it.
+pub(crate) fn is_in_graph(pid: u32) -> bool {
+    matches!(read(pid), Ok(Some(state)) if state.contains_key("graph"))
+}
+
 /// The state file of `pid`, or `None` when there is none.
 fn read(pid: u32) -> Result<Option<Map<String, Value>>> {
     let path = PathBuf::from(DIR).join(format!("{pid}.json"));
