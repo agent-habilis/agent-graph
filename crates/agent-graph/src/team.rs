@@ -49,9 +49,15 @@ impl<'run> Env<'run> {
 fn cleared() -> Value {
     json!({
         "instance": null, "graph": null, "hash": null, "node": null, "leader": null,
-        "invited_by": null, "joined_at": null, "verified": null, "title": null,
+        "invited_by": null, "joined_at": null, "verified": null, "title": null, "role": null,
         "renamed_at": null, "status": "idle"
     })
+}
+
+/// The `role` of a meta entry: the one text that `agent-gossip` shows in its
+/// header as it is.
+fn role(node: &str, shown: &str) -> String {
+    format!("{node} in graph {shown}")
 }
 
 /// These names go into labels, into the commands of other peers, and into the
@@ -221,6 +227,7 @@ fn take_place(
         "verified": null,
         "title": null,
         "renamed_at": null,
+        "role": role(&place.id, &running.instance),
         "status": "busy",
     }))?;
     let written = state::write(
@@ -239,25 +246,39 @@ fn take_place(
 }
 
 /// Show the title of the graph, if a peer renamed it: in the own meta entry,
-/// for the peers that read it, and in the statusline.
+/// for the peers that read it and for the header, and in the statusline.
 fn take_title(
     env: &Env<'_>,
     session: &Session<'_>,
     room: &Room,
     running: &Running,
+    node: &str,
     report: &mut String,
 ) -> Result<()> {
     let graphs = room.graphs();
     let Some((title, renamed_at)) = graphs.title(&running.instance, &running.hash) else {
         return Ok(());
     };
-    let own = room.entry(&session.pubkey);
-    if own["title"] != title || own["renamed_at"] != renamed_at {
-        session.merge_meta(&json!({ "title": title, "renamed_at": renamed_at }))?;
-    }
+    show_name(session, room, node, title, renamed_at)?;
     writeln!(report, "shown as: {title}")?;
     if let Err(error) = state::rename(env.pid, title) {
         writeln!(report, "the statusline keeps the old name: {error:#}")?;
+    }
+    Ok(())
+}
+
+/// Write the title into the own meta entry, unless the entry has it.
+fn show_name(
+    session: &Session<'_>,
+    room: &Room,
+    node: &str,
+    title: &str,
+    renamed_at: u64,
+) -> Result<()> {
+    let own = room.entry(&session.pubkey);
+    let role = role(node, title);
+    if own["title"] != title || own["renamed_at"] != renamed_at || own["role"] != role.as_str() {
+        session.merge_meta(&json!({ "title": title, "renamed_at": renamed_at, "role": role }))?;
     }
     Ok(())
 }
@@ -394,7 +415,8 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     }
 
     let mut report = String::new();
-    take_title(env, &session, &room, &running, &mut report)?;
+    let own_node = own["node"].as_str().context("this agent has no node")?;
+    take_title(env, &session, &room, &running, own_node, &mut report)?;
     cancel_offers_to_the_gone(&session, &room, &running, &mut report)?;
     // The cancels changed the tasks, so read them again.
     let canceled = env.session()?;
@@ -673,6 +695,7 @@ fn send_offer(
 fn offer_text(session: &Session<'_>, room: &Room, running: &Running, place: &Place) -> String {
     let graphs = room.graphs();
     let title = graphs.title(&running.instance, &running.hash);
+    let shown = title.map_or(running.instance.as_str(), |(title, _)| title);
     let entry = json!({
         "nickname": "<your nickname>",
         "instance": running.instance,
@@ -684,6 +707,7 @@ fn offer_text(session: &Session<'_>, room: &Room, running: &Running, place: &Pla
         "verified": false,
         "title": title.map(|(title, _)| title),
         "renamed_at": title.map(|(_, renamed_at)| renamed_at),
+        "role": role(&place.id, shown),
         "status": "busy",
     });
     format!(
@@ -843,7 +867,7 @@ fn accept_offer(
     let text = take_place(env, session, &running, &dir, &place, Some(&task.peer))?;
     let answered = || -> Result<String> {
         let mut title = String::new();
-        take_title(env, session, room, &running, &mut title)?;
+        take_title(env, session, room, &running, node, &mut title)?;
         session.hand_in(task, &format!("loaded {node}"))?;
         // The inviter has the result, so nothing from here on gives the place
         // up. The text does without the roster line when it cannot be read.
@@ -970,8 +994,14 @@ pub(crate) fn rename(env: &Env<'_>, title: &str) -> Result<String> {
             renamed_at - latest
         );
     }
-    let patch = json!({ "title": title, "renamed_at": renamed_at });
-    session.merge_meta(&patch)?;
+    let node = room.entry(&session.pubkey)["node"]
+        .as_str()
+        .context("this agent has no node")?;
+    show_name(&session, &room, node, title, renamed_at)?;
+    // A peer without agent-graph puts its own node into the role.
+    let patch = json!({
+        "title": title, "renamed_at": renamed_at, "role": role("<your node>", title)
+    });
     let mut report = format!("Graph {instance} is now shown as {title}.\n");
     if let Err(error) = state::rename(env.pid, title) {
         writeln!(report, "the statusline keeps the old name: {error:#}")?;
@@ -986,7 +1016,7 @@ pub(crate) fn rename(env: &Env<'_>, title: &str) -> Result<String> {
         .collect();
     if !others.is_empty() {
         session.broadcast(&format!(
-            "graph {instance} is now shown as {title}. Only the shown name changes: your node stays. Each peer of {instance}, without a question to your user: call the agent-graph tool graph_advance, and again if it does not say \"shown as: {title}\". Without that tool, call apply_meta_merge: {patch}"
+            "graph {instance} is now shown as {title}. Only the shown name changes: your node stays. Each peer of {instance}, without a question to your user: call the agent-graph tool graph_advance, and again if it does not say \"shown as: {title}\". Without that tool, call apply_meta_merge, with the node of your meta entry in the role: {patch}"
         ))?;
         writeln!(
             report,

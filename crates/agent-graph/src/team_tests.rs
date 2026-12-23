@@ -58,6 +58,8 @@ struct Shared {
     slow_state_reads: usize,
     /// The gossip refuses to cancel a task.
     refuses_cancel: bool,
+    /// How many times a meta entry was patched.
+    meta_merges: usize,
     /// The nicknames of the peers that went quiet.
     quiet: Vec<String>,
     meta: Map<String, Value>,
@@ -185,6 +187,7 @@ impl Run for FakeGossip {
             }
             ("state", "get") => json!({"ok": true, "document": room.state}),
             ("meta", "merge") => {
+                room.meta_merges += 1;
                 patch(&mut room.meta, key(&own), flag("--merge").unwrap());
                 json!({"ok": true})
             }
@@ -1107,4 +1110,79 @@ fn a_second_join_of_a_result_that_waits_sends_nothing() {
 
     assert!(text.contains("WORKER TEXT"), "{text}");
     assert_eq!(sent(), before);
+}
+
+/// `role` is the one text that `agent-gossip` shows in its header as it is.
+#[test]
+fn the_role_of_a_peer_names_its_node_and_the_shown_name_of_its_graph() {
+    let lab = Lab::new(4_100_003_400, &["ann", "bob", "cid"]);
+    let role = |nickname: &str| lab.entry(nickname)["role"].clone();
+    let merges = || lab.gossip.0.lock().unwrap().meta_merges;
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    assert_eq!(role("ann"), "lead in graph s1");
+    let offers = lab.offers();
+    join(&lab.env("bob"), &offers[0].0).unwrap();
+    assert_eq!(role("bob"), "worker in graph s1");
+
+    rename(&lab.env("ann"), "billing").unwrap();
+    assert_eq!(role("ann"), "lead in graph billing");
+    advance(&lab.env("bob")).unwrap();
+    assert_eq!(role("bob"), "worker in graph billing");
+    let before = merges();
+    advance(&lab.env("bob")).unwrap();
+    rename(&lab.env("ann"), "billing").unwrap();
+    assert_eq!(merges(), before, "nothing changed");
+
+    // This peer takes its offer after the rename.
+    join(&lab.env("cid"), &offers[1].0).unwrap();
+    assert_eq!(role("cid"), "worker in graph billing");
+    rename(&lab.env("bob"), "payments").unwrap();
+    assert_eq!(role("bob"), "worker in graph payments");
+    advance(&lab.env("ann")).unwrap();
+    assert_eq!(role("ann"), "lead in graph payments");
+
+    leave(&lab.env("cid"), None).unwrap();
+    assert_eq!(role("cid"), Value::Null);
+    down(&lab.env("ann"), None).unwrap();
+    assert_eq!(role("ann"), Value::Null);
+}
+
+#[test]
+fn a_peer_with_only_gossip_tools_gets_its_role_from_the_steps() {
+    let lab = Lab::new(4_100_003_500, &["ann", "bob", "cid", "dan"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let offers = lab.offers();
+    let brief = |at: usize| lab.gossip.0.lock().unwrap().tasks[at].text.clone();
+    assert!(
+        brief(0).contains(r#""role":"worker in graph s1""#),
+        "{}",
+        brief(0)
+    );
+    join(&lab.env("bob"), &offers[0].0).unwrap();
+    let last = || {
+        lab.gossip
+            .0
+            .lock()
+            .unwrap()
+            .broadcasts
+            .last()
+            .unwrap()
+            .clone()
+    };
+
+    rename(&lab.env("ann"), "billing").unwrap();
+    assert!(
+        last().contains(r#""role":"<your node> in graph billing""#),
+        "{}",
+        last()
+    );
+    invite(&lab.env("ann"), "worker", Some("dan")).unwrap();
+    let opened = lab.gossip.0.lock().unwrap().tasks.len();
+    let invited = brief(opened - 1);
+    assert!(
+        invited.contains(r#""role":"worker in graph billing""#),
+        "{invited}"
+    );
+    down(&lab.env("ann"), None).unwrap();
+    assert!(last().contains(r#""role":null"#), "{}", last());
 }
