@@ -105,6 +105,13 @@ pub fn load(dir: &Path) -> Result<Node, String> {
     markdown::check_boundaries(&content)
         .map_err(|(line, reason)| format!("index.md:{line}: {reason}"))?;
     let icon = frontmatter.get("icon").map(str::to_string);
+    // The icon reaches the statusline of each peer.
+    if icon
+        .as_deref()
+        .is_some_and(|icon| icon.contains(char::is_control))
+    {
+        return Err("the icon has a control character".to_string());
+    }
     let model = frontmatter.get("model").map(str::to_string);
     Ok(Node {
         description,

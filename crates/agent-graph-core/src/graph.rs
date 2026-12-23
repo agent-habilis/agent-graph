@@ -260,6 +260,7 @@ pub fn lint(dir: &Path, graph: &Graph) -> Vec<(usize, String)> {
         .collect();
 
     errors.extend(node_errors(dir, graph));
+    errors.extend(control_errors(graph));
 
     let mut names: Vec<&str> = Vec::new();
     for edge in &graph.edges {
@@ -317,9 +318,35 @@ pub fn lint(dir: &Path, graph: &Graph) -> Vec<(usize, String)> {
     if let Err(error) = markdown::check_boundaries(&graph.content) {
         errors.push(error);
     }
+    // A reason can quote the graph, and it goes to a terminal.
+    for (_, reason) in &mut errors {
+        if reason.contains(char::is_control) {
+            *reason = reason.escape_debug().to_string();
+        }
+    }
     errors.sort();
     errors.dedup();
     errors
+}
+
+/// An error for each title, icon, or node label of the graph that has a
+/// control character, as (line, reason). These texts reach the statusline of
+/// each peer, where an escape sequence would act on the terminal. `node::load`
+/// does the same for the icon of a node.
+#[must_use]
+pub fn control_errors(graph: &Graph) -> Vec<(usize, String)> {
+    let fields = [("title", &graph.title), ("icon", &graph.icon)]
+        .into_iter()
+        .filter_map(|(key, value)| Some((1, key.to_string(), value.as_deref()?)));
+    let labels = graph.vertices.iter().map(|vertex| {
+        let what = format!("label of `{}`", vertex.id);
+        (vertex.line, what, vertex.label.as_str())
+    });
+    fields
+        .chain(labels)
+        .filter(|(_, _, text)| text.contains(char::is_control))
+        .map(|(line, what, _)| (line, format!("the {what} has a control character")))
+        .collect()
 }
 
 /// An error for each node folder that is missing or not valid, and for each

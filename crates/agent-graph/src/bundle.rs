@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::path::{Component, Path, PathBuf};
 
-use agent_graph_core::graph;
+use agent_graph_core::{graph, node};
 use anyhow::{Context, Result, anyhow, bail};
 use tempfile::TempDir;
 
@@ -60,6 +60,7 @@ pub(crate) fn unpack(home: &Path, hash: &str, files: &Files) -> Result<PathBuf> 
     let target = received_dir(home, hash)?;
     // Another session of this home may have received it already.
     if has_hash(&target, hash) {
+        check(&target, files)?;
         return Ok(target);
     }
     let parent = target.parent().context("the graph folder has a parent")?;
@@ -83,8 +84,55 @@ pub(crate) fn unpack(home: &Path, hash: &str, files: &Files) -> Result<PathBuf> 
     if graph::hash(staged.path())? != hash {
         bail!("the received files do not have the hash of the graph");
     }
+    check(staged.path(), files)?;
     install(staged, &target, hash)?;
     Ok(target)
+}
+
+/// Refuse a graph of a peer with text that could act on a terminal, or with a
+/// node name that could not be a folder name of its own.
+fn check(dir: &Path, files: &Files) -> Result<()> {
+    let graph = graph::load(dir)
+        .map_err(|reason| anyhow!("the graph is not valid: {}", reason.escape_debug()))?;
+    if let Some((_, reason)) = graph::control_errors(&graph).first() {
+        bail!("the graph is not valid: {reason}");
+    }
+    let folders = files
+        .keys()
+        .filter_map(|name| Some(name.strip_prefix("nodes/")?.split_once('/')?.0));
+    for folder in folders {
+        check_node_name(folder)?;
+    }
+    for vertex in graph
+        .vertices
+        .iter()
+        .filter(|vertex| vertex.subgraph.is_some())
+    {
+        check_node_name(&vertex.id)?;
+        check_node_name(&vertex.label)?;
+        node::load(&graph::node_dir(dir, vertex)).map_err(|reason| {
+            anyhow!(
+                "node {:?} is not valid: {}",
+                vertex.label,
+                reason.escape_debug()
+            )
+        })?;
+    }
+    Ok(())
+}
+
+fn check_node_name(name: &str) -> Result<()> {
+    let characters = name
+        .chars()
+        .all(|char| char.is_ascii_alphanumeric() || "._@/-".contains(char));
+    // No `..` and no leading `/`: the name must stay in `nodes/`.
+    let inside = Path::new(name)
+        .components()
+        .all(|part| matches!(part, Component::Normal(_)));
+    if name.is_empty() || !characters || !inside {
+        bail!("{name:?} is not a node name: use A-Z a-z 0-9 . _ @ / -");
+    }
+    Ok(())
 }
 
 fn has_hash(dir: &Path, hash: &str) -> bool {
@@ -120,10 +168,95 @@ fn install(staged: TempDir, target: &Path, hash: &str) -> Result<()> {
 mod tests {
     use super::*;
 
+    const INDEX: &str = "---\ntype: Graph\ndescription: d\nscope: project\n---\n\
+        ```mermaid\nflowchart LR\n  subgraph s\n    worker((\"worker\")):::lead\n  end\n```\n";
+    const NODE: &str = "---\ntype: Node\ndescription: é worker\n---\n";
+
     fn graph(dir: &Path) {
         fs::create_dir_all(dir.join("nodes/worker")).unwrap();
-        fs::write(dir.join("index.md"), "graph").unwrap();
-        fs::write(dir.join("nodes/worker/index.md"), "é worker\n").unwrap();
+        fs::write(dir.join("index.md"), INDEX).unwrap();
+        fs::write(dir.join("nodes/worker/index.md"), NODE).unwrap();
+    }
+
+    /// A graph with `from` changed to `to` in one file, as a peer would send it.
+    fn sent(tmp: &Path, file: &str, from: &str, to: &str) -> (PathBuf, String, Files) {
+        let source = tmp.join("sent");
+        let _ = fs::remove_dir_all(&source);
+        graph(&source);
+        let text = fs::read_to_string(source.join(file)).unwrap();
+        assert!(text.contains(from), "{from}");
+        fs::write(source.join(file), text.replacen(from, to, 1)).unwrap();
+        let hash = graph::hash(&source).unwrap();
+        let files = pack(&source).unwrap();
+        (source, hash, files)
+    }
+
+    const PWN: &str = "\u{1b}]0;pwn\u{7}";
+
+    #[test]
+    fn text_with_a_control_character_is_refused_here_and_from_a_peer() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (file, from, to) in [
+            ("index.md", "scope:", format!("icon: {PWN}\nscope:")),
+            ("index.md", "scope:", format!("title: a{PWN}\nscope:")),
+            ("index.md", "\"worker\"", format!("\"worker{PWN}\"")),
+            (
+                "nodes/worker/index.md",
+                "description:",
+                format!("icon: {PWN}\ndescription:"),
+            ),
+        ] {
+            let (source, hash, files) = sent(tmp.path(), file, from, &to);
+
+            let loaded = graph::load(&source).unwrap();
+            let errors = graph::lint(&source, &loaded);
+            assert!(
+                errors
+                    .iter()
+                    .any(|(_, reason)| reason.contains("control character")),
+                "{to:?}: {errors:?}"
+            );
+            assert!(errors.iter().all(|(_, reason)| !reason.contains('\u{1b}')));
+            let error = unpack(tmp.path(), &hash, &files).unwrap_err().to_string();
+            assert!(error.contains("control character"), "{to:?}: {error}");
+            assert!(!error.contains('\u{1b}'));
+        }
+    }
+
+    #[test]
+    fn a_node_name_of_a_peer_with_other_characters_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        for (from, to) in [
+            ("worker((", "wörker(("),
+            ("\"worker\"", "\"two words\""),
+            ("\"worker\"", "\"../nodes/worker\""),
+            ("\"worker\"", "\"/tmp\""),
+        ] {
+            let (_, hash, files) = sent(tmp.path(), "index.md", from, to);
+            let error = unpack(tmp.path(), &hash, &files).unwrap_err().to_string();
+            assert!(error.contains("name"), "{to}: {error}");
+        }
+
+        // A node folder that the graph does not use.
+        let (source, ..) = sent(tmp.path(), "index.md", "d\n", "d\n");
+        fs::create_dir_all(source.join("nodes/a b")).unwrap();
+        fs::write(source.join("nodes/a b/index.md"), NODE).unwrap();
+        let hash = graph::hash(&source).unwrap();
+        let error = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap_err();
+        assert!(error.to_string().contains("name"), "{error}");
+    }
+
+    #[test]
+    fn a_party_outside_the_graph_can_have_a_label_with_spaces() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_, hash, files) = sent(
+            tmp.path(),
+            "index.md",
+            "  end\n",
+            "  end\n  outside[[\"user or other graph\"]]\n",
+        );
+
+        unpack(tmp.path(), &hash, &files).unwrap();
     }
 
     #[test]
