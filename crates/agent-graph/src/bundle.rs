@@ -89,19 +89,14 @@ fn check(dir: &Path, files: &Files) -> Result<()> {
     if let Some((_, reason)) = graph::control_errors(&graph).first() {
         bail!("the graph is not valid: {reason}");
     }
-    let folders = files
-        .keys()
-        .filter_map(|name| Some(name.strip_prefix("nodes/")?.split_once('/')?.0));
-    for folder in folders {
-        check_node_name(folder)?;
+    if let Some((_, reason)) = graph::name_errors(&graph, files.keys().map(Path::new)).first() {
+        bail!("the graph is not valid: {reason}");
     }
     for vertex in graph
         .vertices
         .iter()
         .filter(|vertex| vertex.subgraph.is_some())
     {
-        check_node_name(&vertex.id)?;
-        check_node_name(&vertex.label)?;
         node::load(&graph::node_dir(dir, vertex)).map_err(|reason| {
             anyhow!(
                 "node {:?} is not valid: {}",
@@ -109,20 +104,6 @@ fn check(dir: &Path, files: &Files) -> Result<()> {
                 reason.escape_debug()
             )
         })?;
-    }
-    Ok(())
-}
-
-fn check_node_name(name: &str) -> Result<()> {
-    let characters = name
-        .chars()
-        .all(|char| char.is_ascii_alphanumeric() || "._@/-".contains(char));
-    // No `..` and no leading `/`: the name must stay in `nodes/`.
-    let inside = Path::new(name)
-        .components()
-        .all(|part| matches!(part, Component::Normal(_)));
-    if name.is_empty() || !characters || !inside {
-        bail!("{name:?} is not a node name: use A-Z a-z 0-9 . _ @ / -");
     }
     Ok(())
 }

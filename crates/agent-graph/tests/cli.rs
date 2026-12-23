@@ -1095,3 +1095,34 @@ fn a_default_graph_finds_the_leader_by_key_and_addresses_it_by_nickname() {
     }
     assert_eq!(checked, 3, "squad1, squad2, and pair");
 }
+
+/// A peer refuses these names, so the graph must not pass here.
+#[test]
+fn graph_lint_refuses_a_node_name_that_a_peer_refuses() {
+    let (_tmp, root) = root();
+    let graph = root.join(".agent-graph/graphs/g");
+    write(
+        &graph.join("index.md"),
+        "---\ntype: Graph\ndescription: g\nscope: branch\n---\n\
+         ```mermaid\nflowchart LR\n  subgraph s\n    wörker((\"my worker\")):::lead\n  end\n  \
+         outside[[\"user or other graph\"]]\n```\n",
+    );
+    for folder in ["my worker", "not used"] {
+        write(
+            &graph.join("nodes").join(folder).join("index.md"),
+            "---\ntype: Node\ndescription: n\n---\n",
+        );
+    }
+
+    let out = run(&root, &["graph", "lint"]);
+
+    let report = stdout(&out);
+    assert!(!out.status.success(), "{report}");
+    for name in ["wörker", "my worker", "not used"] {
+        assert!(
+            report.contains(&format!("\"{name}\" is not a node name")),
+            "{name}: {report}"
+        );
+    }
+    assert!(!report.contains("user or other graph"), "{report}");
+}
