@@ -445,17 +445,18 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     Ok(report)
 }
 
-/// Whether a peer with this nickname is in the gossip and alive. A quiet one
-/// is: it can come back.
+/// Whether a peer with this nickname answers: in the gossip, not quiet, and
+/// not absent. `agent-gossip` lists a quiet peer with a meta entry as absent,
+/// so a quiet one without an entry counts the same.
 fn is_live(room: &Room, nickname: &str) -> bool {
     let absent = room.meta["absent"].as_array();
-    room.peers().any(|(key, name, _)| {
-        name == nickname && !absent.is_some_and(|absent| absent.contains(&json!(key)))
+    room.peers().any(|(key, name, quiet)| {
+        name == nickname && !quiet && !absent.is_some_and(|absent| absent.contains(&json!(key)))
     })
 }
 
-/// Cancel each open offer to a peer that left or died: it never answers, and
-/// its place is open again.
+/// Cancel each open offer to a peer that does not answer, so that its place is
+/// open again.
 fn cancel_offers_to_the_gone(
     session: &Session<'_>,
     room: &Room,
@@ -471,7 +472,7 @@ fn cancel_offers_to_the_gone(
         match session.cancel(task) {
             Ok(()) => writeln!(
                 report,
-                "canceled: {node} to {}, it is not in the gossip any more",
+                "canceled: {node} to {}, it does not answer",
                 task.peer
             )?,
             Err(error) => writeln!(report, "cannot cancel {node} to {}: {error:#}", task.peer)?,

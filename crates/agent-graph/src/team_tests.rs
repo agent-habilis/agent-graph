@@ -90,6 +90,16 @@ impl Shared {
         .collect()
     }
 
+    /// The `absent` of `agent-gossip meta get`: the peers that died, and the
+    /// quiet ones that have an entry.
+    fn absent_of_meta(&self) -> Vec<String> {
+        let quiet = (0..self.members.len())
+            .filter(|&at| self.quiet.contains(&self.members[at].1))
+            .map(|at| member_key(&self.members, at))
+            .filter(|key| self.meta.contains_key(key));
+        self.absent.iter().cloned().chain(quiet).collect()
+    }
+
     /// The rows of `agent-gossip peers` for the session `own`: the live others.
     fn peers_of(&self, own: &str) -> Vec<Value> {
         (0..self.members.len())
@@ -165,7 +175,7 @@ impl Run for FakeGossip {
                 json!({"ok": true, "peers": room.peers_of(&own)})
             }
             ("meta", "get") => {
-                json!({"ok": true, "document": room.meta, "absent": room.absent})
+                json!({"ok": true, "document": room.meta, "absent": room.absent_of_meta()})
             }
             ("state", "get") if room.slow_state_reads > 0 => {
                 room.slow_state_reads -= 1;
@@ -992,17 +1002,27 @@ fn an_offer_to_a_peer_that_is_gone_is_canceled_and_the_place_offered_again() {
 }
 
 #[test]
-fn an_offer_to_a_quiet_peer_stays() {
-    let lab = Lab::new(4_100_002_700, &["ann", "bob", "cid", "dan"]);
-    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
-    let offers = lab.offers();
-    lab.goes_quiet("bob");
+fn an_offer_to_a_quiet_peer_is_canceled() {
+    // A quiet peer is in `absent` only when it has a meta entry.
+    for (base, entry) in [(4_100_002_700, None), (4_100_003_000, Some("m"))] {
+        let lab = Lab::new(base, &["ann", "bob", "cid", "dan"]);
+        up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+        let offers = lab.offers();
+        assert_eq!(offers[0].1, "bob");
+        if let Some(model) = entry {
+            lab.set_meta("bob", &json!({ "model": model }).to_string());
+        }
+        lab.goes_quiet("bob");
 
-    let report = advance(&lab.env("ann")).unwrap();
+        let report = advance(&lab.env("ann")).unwrap();
 
-    assert!(!report.contains("canceled"), "{report}");
-    assert!(!report.contains("offered"), "{report}");
-    assert_eq!(lab.task_state(&offers[0].0), "submitted");
+        assert!(
+            report.contains("canceled: worker to bob, it does not answer"),
+            "{report}"
+        );
+        assert!(report.contains("offered: worker to dan"), "{report}");
+        assert_eq!(lab.task_state(&offers[0].0), "canceled");
+    }
 }
 
 #[test]
