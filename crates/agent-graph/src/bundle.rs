@@ -326,9 +326,9 @@ mod tests {
         let target = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
         fs::write(target.join("index.md"), "damaged").unwrap();
 
-        let target = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
+        let replaced = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
 
-        assert_eq!(graph::hash(&target).unwrap(), hash);
+        assert_eq!(graph::hash(&replaced).unwrap(), hash);
     }
 
     /// Peers with other versions compare this hash, so it must not change for
