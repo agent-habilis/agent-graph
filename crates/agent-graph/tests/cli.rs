@@ -1030,3 +1030,68 @@ fn graph_node_rename_fails_for_a_state_file_that_does_not_parse() {
     }
     fs::remove_file(&path).unwrap();
 }
+
+/// Each file of the default graphs and nodes, with its text.
+fn default_texts() -> Vec<(PathBuf, String)> {
+    let mut dirs = vec![Path::new(env!("CARGO_MANIFEST_DIR")).join("defaults")];
+    let mut texts = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else {
+                texts.push((path.clone(), fs::read_to_string(path).unwrap()));
+            }
+        }
+    }
+    texts
+}
+
+/// The skills are gone: a text that names one sends the agent to nothing.
+#[test]
+fn no_default_text_names_a_slash_command_or_a_skill() {
+    let texts = default_texts();
+    assert_ne!(texts.len(), 0);
+    for (path, text) in texts {
+        for old in [
+            "/graph-",
+            "/node-",
+            "/gossip",
+            "graph-up",
+            "graph-down",
+            "graph-init",
+            "graph-leave",
+            "graph-list",
+            "graph-node-",
+            "graph-topology",
+            "gossip-",
+            "gossip skill",
+            "SKILL",
+            "**Receive loop**",
+        ] {
+            assert!(!text.contains(old), "{}: {old}", path.display());
+        }
+    }
+}
+
+#[test]
+fn a_default_graph_finds_the_leader_by_key_and_addresses_it_by_nickname() {
+    let mut checked = 0;
+    for (path, text) in default_texts() {
+        // A graph, not a node, tells how to find the leader.
+        if !text.contains("The leader of your graph is") {
+            continue;
+        }
+        let text = text.replace('\n', " ");
+        for rule in [
+            r#"`"leader":true`"#,
+            "whose key is not in `absent`",
+            "`.nickname` of the leader entry",
+        ] {
+            assert!(text.contains(rule), "{}: {rule}", path.display());
+        }
+        checked += 1;
+    }
+    assert_eq!(checked, 3, "squad1, squad2, and pair");
+}
