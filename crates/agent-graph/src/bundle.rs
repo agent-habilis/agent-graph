@@ -1,11 +1,12 @@
 //! A graph folder as text, to carry a graph through the gossip state.
 
 use std::collections::BTreeMap;
-use std::fs;
+use std::fs::{self, File};
 use std::path::{Component, Path, PathBuf};
 
 use agent_graph_core::graph;
 use anyhow::{Context, Result, anyhow, bail};
+use tempfile::TempDir;
 
 /// The content of each file by its path in the graph folder.
 pub(crate) type Files = BTreeMap<String, String>;
@@ -57,6 +58,10 @@ fn received_dir(home: &Path, hash: &str) -> Result<PathBuf> {
 /// files are used only if they have the hash that the running graph has.
 pub(crate) fn unpack(home: &Path, hash: &str, files: &Files) -> Result<PathBuf> {
     let target = received_dir(home, hash)?;
+    // Another session of this home may have received it already.
+    if has_hash(&target, hash) {
+        return Ok(target);
+    }
     let parent = target.parent().context("the graph folder has a parent")?;
     fs::create_dir_all(parent)?;
     let staged = tempfile::Builder::new()
@@ -78,12 +83,37 @@ pub(crate) fn unpack(home: &Path, hash: &str, files: &Files) -> Result<PathBuf> 
     if graph::hash(staged.path())? != hash {
         bail!("the received files do not have the hash of the graph");
     }
+    install(staged, &target, hash)?;
+    Ok(target)
+}
+
+fn has_hash(dir: &Path, hash: &str) -> bool {
+    graph::hash(dir).is_ok_and(|found| found == hash)
+}
+
+/// Move the staged folder to `target`, unless `target` has the graph already:
+/// another session can be reading it, so it is never removed.
+fn install(staged: TempDir, target: &Path, hash: &str) -> Result<()> {
+    // Without the lock, a second session could remove the good copy that a
+    // first one just put in the place of a damaged one.
+    let lock = File::create(target.with_file_name(".lock"))?;
+    lock.lock()?;
+    if has_hash(target, hash) {
+        return Ok(());
+    }
     // A folder with another content under this name is a damaged copy.
     if target.exists() {
-        fs::remove_dir_all(&target)?;
+        fs::remove_dir_all(target)?;
     }
-    fs::rename(staged.keep(), &target)?;
-    Ok(target)
+    match fs::rename(staged.path(), target) {
+        Ok(()) => {
+            // The folder is in its place: there is nothing to remove.
+            let _ = staged.keep();
+            Ok(())
+        }
+        Err(_) if has_hash(target, hash) => Ok(()),
+        Err(error) => Err(error.into()),
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +159,50 @@ mod tests {
 
         let kept = fs::read_dir(tmp.path().join(".agent-graph/graphs")).unwrap();
         assert_eq!(kept.count(), 0);
+    }
+
+    #[test]
+    fn threads_that_receive_one_graph_at_once_all_get_it_complete() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("squad");
+        graph(&source);
+        let hash = graph::hash(&source).unwrap();
+        let files = pack(&source).unwrap();
+
+        // The race is on the first write, so each round has its own home.
+        for round in 0..50 {
+            let home = tmp.path().join(format!("home-{round}"));
+            let start = std::sync::Barrier::new(6);
+            std::thread::scope(|scope| {
+                for _ in 0..6 {
+                    scope.spawn(|| {
+                        start.wait();
+                        for _ in 0..5 {
+                            let target = unpack(&home, &hash, &files).unwrap();
+                            assert_eq!(graph::hash(&target).unwrap(), hash);
+                        }
+                    });
+                }
+            });
+            let left = fs::read_dir(home.join(".agent-graph/graphs"))
+                .unwrap()
+                .flatten()
+                .filter(|entry| entry.path().is_dir());
+            assert_eq!(left.count(), 1);
+        }
+    }
+
+    #[test]
+    fn a_damaged_copy_is_replaced() {
+        let tmp = tempfile::tempdir().unwrap();
+        let source = tmp.path().join("squad");
+        graph(&source);
+        let hash = graph::hash(&source).unwrap();
+        let target = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
+        fs::write(target.join("index.md"), "damaged").unwrap();
+
+        let target = unpack(tmp.path(), &hash, &pack(&source).unwrap()).unwrap();
+
+        assert_eq!(graph::hash(&target).unwrap(), hash);
     }
 }
