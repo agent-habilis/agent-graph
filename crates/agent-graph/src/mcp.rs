@@ -284,7 +284,7 @@ impl Server {
     }
 
     #[tool(
-        description = "Start a graph in the gossip of this session. You take one node, and each open place is offered to a free peer. Returns the text of your node: act on it. Use only when the user asks for it."
+        description = "Start a graph in the gossip of this session. You take one node, and each open place is offered to a free peer that is in the gossip now. A node with the count `*` is not offered: use graph_invite for it, once per peer, when the user asks. Returns the text of your node: act on it. Use only when the user asks for it."
     )]
     async fn graph_up(&self, Parameters(args): Parameters<UpArgs>) -> CallToolResult {
         self.work(args.dir, move |env| {
@@ -302,14 +302,14 @@ impl Server {
     }
 
     #[tool(
-        description = "Move your running graph on: approve each peer that took its node, and offer the places that are open. Call it when a message arrives on a task that you opened with a label that starts with `graph ·`, and when a peer joins the gossip while a place is open. Safe to call again."
+        description = "Move your running graph on: approve each peer that took its node, and offer a declined place to another peer that was there at the start. Call it when a message arrives on a task that you opened with a label that starts with `graph ·`. Safe to call again."
     )]
     async fn graph_advance(&self, Parameters(args): Parameters<DirArgs>) -> CallToolResult {
         self.work(args.dir, team::advance).await
     }
 
     #[tool(
-        description = "Offer a node of your running graph to one more peer. The node can get more peers than its count. Use only when the user asks for it."
+        description = "Offer a node of your running graph to one more peer. The node can get more peers than its count, and this is how a node with the count `*` gets each peer. Use only when the user asks for it."
     )]
     async fn graph_invite(&self, Parameters(args): Parameters<InviteArgs>) -> CallToolResult {
         self.work(args.dir, move |env| {

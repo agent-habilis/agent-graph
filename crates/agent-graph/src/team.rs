@@ -3,7 +3,8 @@
 //! The gossip holds all of it, so the server keeps nothing between two calls. A
 //! peer is in a graph if its meta entry says so. A node offer is a gossip task
 //! with the label `graph · <instance> · <node id>`. The files of the graph are
-//! in the state slice of the inviter while an offer is open.
+//! in the state slice of the inviter while an offer is open, and so are the
+//! peers that the start of a graph can offer a node to.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
@@ -11,7 +12,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use agent_graph_core::graph::{self, Graph};
-use agent_graph_core::{name as short_name, node};
+use agent_graph_core::name as short_name;
+use agent_graph_core::node::{self, Count};
 use agent_graph_topology as topology;
 use anyhow::{Context, Result, anyhow, bail};
 use serde_json::{Value, json};
@@ -81,7 +83,7 @@ struct Place {
     /// The folder name of the node.
     folder: String,
     lead: bool,
-    count: usize,
+    count: Count,
     model: Option<String>,
 }
 
@@ -96,7 +98,7 @@ fn places(dir: &Path, graph: &Graph) -> Vec<Place> {
                 id: vertex.id.clone(),
                 folder: vertex.label.clone(),
                 lead: vertex.lead,
-                count: node.as_ref().map_or(1, |node| node.count as usize),
+                count: node.as_ref().map_or(Count::Exact(1), |node| node.count),
                 model: node.and_then(|node| node.model),
             }
         })
@@ -215,6 +217,11 @@ fn give_up_place(env: &Env<'_>, session: &Session<'_>) -> Result<()> {
     state::remove(env.pid)
 }
 
+/// Take what the offers of a graph need out of the own state slice.
+fn clear_state(session: &Session<'_>) -> Result<()> {
+    session.merge_state(&json!({ "graph_files": null, "graph_candidates": null }))
+}
+
 /// Cancel each open offer of this session for the graph, and take its files out
 /// of the shared state.
 fn withdraw(session: &Session<'_>, running: &Running) -> Result<()> {
@@ -223,7 +230,7 @@ fn withdraw(session: &Session<'_>, running: &Running) -> Result<()> {
         session.cancel(task)?;
     }
     if !offers.is_empty() {
-        session.merge_state(&json!({ "graph_files": null }))?;
+        clear_state(session)?;
     }
     Ok(())
 }
@@ -280,7 +287,17 @@ pub(crate) fn up(
         );
     }
     let text = take_place(env, &session, &running, dir, &place, None)?;
-    let report = advance(env)?;
+    // Only the peers that are here now get an offer. A peer that joins the
+    // gossip later is not asked on its own.
+    let candidates: Vec<&str> = room.peers().map(|(key, _, _)| key).collect();
+    session.merge_state(&json!({ "graph_candidates": candidates }))?;
+    let mut report = advance(env)?;
+    for Place { id, .. } in places.iter().filter(|any| any.count == Count::Any) {
+        writeln!(
+            report,
+            "any number: {id} gets peers only when the user asks for them, with graph_invite."
+        )?;
+    }
     Ok(format!(
         "You are in node {} of graph {}.\n{report}\n{}",
         place.id,
@@ -315,11 +332,15 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
 
     let mut report = String::new();
     let joined = settle_offers(env, &session, &running, &mut report)?;
+    let slice = session.state_of(&session.pubkey)?;
 
     let dir = running.folder(env)?;
     let graph = graph::load(&dir).map_err(|reason| anyhow!("the graph is not valid: {reason}"))?;
     if is_founder {
-        offer_open_places(env, &running, &dir, &places(&dir, &graph), &mut report)?;
+        let candidates = slice["graph_candidates"].as_array();
+        let candidates = candidates.map_or(&[][..], Vec::as_slice);
+        let places = places(&dir, &graph);
+        offer_open_places(env, &running, &dir, &places, candidates, &mut report)?;
     }
 
     // The offers changed, so read the tasks again.
@@ -333,7 +354,9 @@ pub(crate) fn advance(env: &Env<'_>) -> Result<String> {
     if waiting.is_empty() {
         if joined > 0 {
             now.broadcast(&roster_text(&now.room()?, &running))?;
-            now.merge_state(&json!({ "graph_files": null }))?;
+        }
+        if !slice["graph_files"].is_null() || !slice["graph_candidates"].is_null() {
+            clear_state(&now)?;
         }
         writeln!(report, "No offer is open.")?;
     } else {
@@ -437,14 +460,21 @@ fn free_peers(room: &Room, session: &Session<'_>, model: Option<&str>) -> Vec<St
     free.into_iter().map(|(_, nickname)| nickname).collect()
 }
 
+/// Offer each open place to one of `candidates`, the session keys of the peers
+/// that were in the gossip when the graph started.
 fn offer_open_places(
     env: &Env<'_>,
     running: &Running,
     dir: &Path,
     places: &[Place],
+    candidates: &[Value],
     report: &mut String,
 ) -> Result<()> {
     for place in places {
+        let Count::Exact(count) = place.count else {
+            continue;
+        };
+        let count = usize::try_from(count).unwrap_or(usize::MAX);
         // Read again for each node: an offer of the last one took a free peer.
         let session = env.session()?;
         let room = session.room()?;
@@ -463,23 +493,28 @@ fn offer_open_places(
                     && !running.is_place_taken(&room, &task.peer, node)
             })
             .count();
-        let open = place.count.saturating_sub(in_node + offered);
+        let open = count.saturating_sub(in_node + offered);
         // One offer per peer and graph: a peer that declined, or that left the
         // graph, is asked again only by graph_invite.
-        let candidates: Vec<String> = free_peers(&room, &session, place.model.as_deref())
+        let is_candidate = |peer: &str| {
+            room.key_of(peer)
+                .is_ok_and(|key| candidates.iter().any(|candidate| candidate == key))
+        };
+        let chosen: Vec<String> = free_peers(&room, &session, place.model.as_deref())
             .into_iter()
+            .filter(|peer| is_candidate(peer))
             .filter(|peer| !offers.iter().any(|(task, _)| task.peer == *peer))
             .take(open)
             .collect();
-        for peer in &candidates {
+        for peer in &chosen {
             send_offer(&session, running, dir, place, peer)?;
             writeln!(report, "offered: {} to {peer}", place.id)?;
         }
-        let left = open - candidates.len();
+        let left = open - chosen.len();
         if left > 0 {
             writeln!(
                 report,
-                "open: {left} in {}, no free peer. Call graph_advance when a peer joins the gossip.",
+                "short: {} needs {left} more of {count}, and no peer is left to ask. Tell the user: graph_invite adds a peer.",
                 place.id
             )?;
         }

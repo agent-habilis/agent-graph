@@ -70,12 +70,26 @@ description: Challenge plans and point out risks.   # required, one line
 title: Advisor              # optional
 tags: [review, go]          # optional, inline list only
 icon: 󰌵                     # optional, one Nerd Font glyph for the statusline
-count: 2                    # optional, in a graph: the number of peers in this node (default 1)
+count: 2                    # optional, in a graph: the number of peers in this node (default 1), or "*" for any number
 model: fable                # optional, the model the node prefers; the node is offered to a matching peer first
 ---
 ```
 
 All peers of one node have the same node name. Their gossip nicknames tell them apart.
+
+## Peer counts
+
+`count` is a whole number of 1 or more, or `"*"` for any number of peers, also none.
+Write the star with quotes (`count: "*"` or `count: '*'`): a bare `*` is not valid YAML, and the node is not valid.
+The lead node must have `count` 1.
+
+- `graph_up` offers places only to the peers that are in the gossip when it runs. A peer that joins later is never invited on its own, to any node.
+- If there are not enough peers, the report names each short node, and nothing waits.
+- A `"*"` node gets peers only when you ask for them, with `graph_invite`.
+- Add a peer to any node later with `graph_invite` too.
+
+Every peer of a graph needs a version of `agent-graph` that knows `"*"`.
+An older binary fails `graph lint` on a graph with such a node, and `graph node-up` on the node, so a peer with it declines the offer. Only its `graph nodes` and `graph topology` go on, and show count 1.
 
 ## Discovery
 
@@ -87,7 +101,7 @@ If two directories have a graph with the same name, the graph nearer to the curr
 ```sh
 agent-graph graph list                     # name<TAB>description<TAB>scope<TAB>path
 agent-graph graph get squad1               # the body of the graph, with includes expanded
-agent-graph graph nodes squad1             # id<TAB><graph>/<node><TAB>lead|-<TAB>count<TAB>model
+agent-graph graph nodes squad1             # id<TAB><graph>/<node><TAB>lead|-<TAB>count<TAB>model; count is a number or *
 agent-graph graph lint [squad1]            # path:line: reason, for each error
 agent-graph graph hash squad1              # SHA-256 of the graph folder: the graph id between peers
 agent-graph graph init [<dir>]             # write the default graphs and nodes into <dir>/.agent-graph/
@@ -108,6 +122,7 @@ agent-graph unplug [--agent A]             # take it out of each agent
 ```
 
 If a graph or node is not valid, `list` writes a warning to stderr and skips it.
+`graph nodes` fails and names the node if a node of the graph is not valid.
 The `--tag` regex is not anchored, so `go` also matches `mongo`.
 
 ## Defaults

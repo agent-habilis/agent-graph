@@ -553,3 +553,97 @@ fn graph_nodes_prints_model_preference() {
         "worker\tcoding/worker\tlead\t1\t\nadvisor\tcoding/advisor\t-\t1\tfable\n"
     );
 }
+
+/// A coding graph whose advisor node has `count: <value>`.
+fn graph_with_count(root: &Path, value: &str) -> PathBuf {
+    let dir = graph(root, "coding", CODING);
+    write(
+        &dir.join("nodes/advisor/index.md"),
+        &format!("---\ntype: Node\ndescription: d\ncount: {value}\n---\n"),
+    );
+    dir
+}
+
+#[test]
+fn graph_nodes_prints_a_star_for_a_node_with_any_number_of_peers() {
+    for value in [r#""*""#, "'*'"] {
+        let (_tmp, root) = root();
+        graph_with_count(&root, value);
+
+        let nodes = run(&root, &["graph", "nodes", "coding"]);
+        let lint = run(&root, &["graph", "lint"]);
+
+        assert!(nodes.status.success(), "{value}: {}", stderr(&nodes));
+        assert_eq!(
+            stdout(&nodes),
+            "worker\tcoding/worker\tlead\t1\t\nadvisor\tcoding/advisor\t-\t*\t\n",
+            "{value}"
+        );
+        assert!(lint.status.success(), "{value}: {}", stdout(&lint));
+    }
+}
+
+#[test]
+fn graph_lint_rejects_each_other_count_value() {
+    for value in ["*", r#""* ""#, "0", "two", "-1"] {
+        let (_tmp, root) = root();
+        graph_with_count(&root, value);
+
+        let out = run(&root, &["graph", "lint"]);
+
+        assert_eq!(out.status.code(), Some(1), "{value}: {}", stdout(&out));
+        assert!(
+            stdout(&out).contains("node `advisor` is not valid: count is `"),
+            "{value}: {}",
+            stdout(&out)
+        );
+    }
+}
+
+#[test]
+fn graph_lint_says_to_quote_a_bare_star() {
+    let (_tmp, root) = root();
+    graph_with_count(&root, "*");
+
+    let out = run(&root, &["graph", "lint"]);
+
+    assert!(
+        stdout(&out).contains(r#"count is `*`, quote it: `count: "*"`"#),
+        "{}",
+        stdout(&out)
+    );
+}
+
+#[test]
+fn graph_nodes_fails_and_names_a_node_that_is_not_valid() {
+    let (_tmp, root) = root();
+    graph_with_count(&root, "two");
+
+    let out = run(&root, &["graph", "nodes", "coding"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stderr(&out).contains("node `coding/advisor` is not valid: count is `two`"),
+        "{}",
+        stderr(&out)
+    );
+}
+
+#[test]
+fn graph_lint_rejects_a_lead_node_with_any_number_of_peers() {
+    let (_tmp, root) = root();
+    let dir = graph(&root, "coding", CODING);
+    write(
+        &dir.join("nodes/worker/index.md"),
+        "---\ntype: Node\ndescription: d\ncount: \"*\"\n---\n",
+    );
+
+    let out = run(&root, &["graph", "lint"]);
+
+    assert_eq!(out.status.code(), Some(1), "{}", stdout(&out));
+    assert!(
+        stdout(&out).contains("lead node `worker` has count *, must be 1"),
+        "{}",
+        stdout(&out)
+    );
+}

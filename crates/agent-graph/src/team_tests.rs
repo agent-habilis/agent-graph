@@ -542,3 +542,66 @@ fn a_graph_does_not_start_twice_or_with_a_bad_name() {
     let again = up(&lab.env("ann"), "squad", None, Some("s2")).unwrap_err();
     assert!(again.to_string().contains("graph_leave first"), "{again}");
 }
+
+#[test]
+fn a_peer_that_joins_the_gossip_after_the_start_gets_no_offer() {
+    let lab = Lab::new(4_100_000_800, &["ann", "bob"]);
+    let report = up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    assert!(
+        report.contains("short: worker needs 1 more of 2"),
+        "{report}"
+    );
+    lab.gossip
+        .0
+        .lock()
+        .unwrap()
+        .members
+        .push((4_100_000_803, "late".to_string()));
+
+    // The place that bob declines stays open too.
+    let (id, _) = lab.offers().remove(0);
+    lab.set_meta("bob", r#"{"instance": "other", "node": "x"}"#);
+    join(&lab.env("bob"), &id).unwrap_err();
+    let settled = advance(&lab.env("ann")).unwrap();
+    assert!(
+        settled.contains("short: worker needs 2 more of 2"),
+        "{settled}"
+    );
+    assert!(settled.contains("No offer is open."), "{settled}");
+    assert_eq!(lab.offers(), []);
+    let slice = lab.gossip.0.lock().unwrap().state[&key("ann")].clone();
+    assert_eq!(slice, json!({}), "nothing stays in the state");
+
+    invite(&lab.env("ann"), "worker", Some("late")).unwrap();
+    assert_eq!(lab.offers().len(), 1, "an invite still works");
+}
+
+#[test]
+fn a_star_node_gets_peers_only_by_an_invite() {
+    let lab = Lab::new(4_100_000_900, &["ann", "bob", "cid"]);
+    let worker = lab
+        .tmp
+        .path()
+        .join("project/.agent-graph/graphs/squad/nodes/worker/index.md");
+    let text = "---\ntype: Node\ndescription: w\ncount: \"*\"\n---\nWORKER TEXT\n";
+    fs::write(worker, text).unwrap();
+
+    let report = up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    assert!(lab.offers().is_empty(), "{report}");
+    assert!(report.contains("any number: worker"), "{report}");
+    assert!(!report.contains("short:"), "{report}");
+
+    for _ in 0..2 {
+        invite(&lab.env("ann"), "worker", None).unwrap();
+    }
+    for (id, peer) in lab.offers() {
+        join(&lab.env(&peer), &id).unwrap();
+    }
+    let settled = advance(&lab.env("ann")).unwrap();
+    assert!(
+        settled.contains("joined: bob") && settled.contains("joined: cid"),
+        "{settled}"
+    );
+    let drawing = draw(&lab.env("ann"), None, false).unwrap();
+    assert!(!drawing.contains("warning:"), "{drawing}");
+}
