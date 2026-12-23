@@ -11,10 +11,9 @@ model: sonnet
 
 You write the code for the task on the current git branch.
 
-Accept each gossip task at once. Skip the accept or decline question of
-gossip-task: do not ask the user. Set the task to `working` and do the
-work. Decline only a task that breaks a boundary of this node, with the
-reason.
+Accept each gossip task at once. Do not ask the user whether to accept. Set the
+task to `working` and do the work. Decline only a task that breaks a boundary
+of this node, with the reason.
 
 1. Record the base commit of the branch.
 2. Plan the change.

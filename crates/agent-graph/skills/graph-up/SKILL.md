@@ -14,10 +14,7 @@ gossip nicknames tell them apart. This agent is the **founder**. It is a peer of
 the graph too. It takes its own node first, then offers each open place to one
 free peer of the gossip. `up` is done when every node has `count` filled places.
 
-This skill runs in a session that is already in a gossip. It uses the
-**Receive loop**, **Decisions**, **Event handling**, and **Task tracking**
-sections of the gossip skill that joined the gossip. Obey them here too: keep
-the bell armed, and track each task in the todo widget.
+This skill runs in a session that is already in a gossip.
 
 ## Arguments
 
@@ -36,6 +33,8 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
 ```
 
 <!-- include path="../shared/gossip-session.md" -->
+
+<!-- include path="../shared/gossip-tasks.md" -->
 
 <!-- include path="../shared/graph-meta.md" -->
 
@@ -94,7 +93,7 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
 2. Record your place in your meta entry:
 
    ```bash
-   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"instance":"'"$INSTANCE"'","graph":"'"$GRAPH"'","hash":"'"$HASH"'","node":"<id>","joined_at":'"$(date +%s)"',"status":"busy"}'
+   agent-gossip meta merge --gossip "$GOSSIP" --nickname "$NICKNAME" --merge '{"nickname":"'"$NICKNAME"'","instance":"'"$INSTANCE"'","graph":"'"$GRAPH"'","hash":"'"$HASH"'","node":"<id>","joined_at":'"$(date +%s)"',"status":"busy"}'
    ```
 
    If the third column of your node in `$NODES` is `lead`, add
@@ -109,14 +108,14 @@ graph · usage · /graph-up --squad-template <graph> [--node <node>] [--name <na
 ## Second founder check
 
 Another peer can start the same graph at the same time, and meta arrives with
-a delay. Do this check after your own merge, and again on each later batch,
-before each new offer.
+a delay. Do this check after your own merge, and again each time messages
+arrive, before each new offer.
 
 Read the meta document. If another live entry has `instance` `$INSTANCE` and no
 `invited_by`, the smaller nickname (`.nickname`) keeps the graph. If the
 nicknames are equal, the smaller key keeps it. If that is the other peer:
 
-1. Cancel each open offer of yours with `--method CancelTask`.
+1. Cancel each open offer of yours per the **Gossip tasks** section.
 2. Remove your place:
 
    ```bash
@@ -143,10 +142,10 @@ offer per the **Node offer** section.
 
 <!-- include path="../shared/offer-drive.md" -->
 
-After a `failed` or `task_timeout`, offer the place to the next free peer.
-When no peer is free, print this line. On each later batch, read meta again,
-and offer the open places to new free peers, for example a peer that just
-joined the gossip:
+When a place is open again, offer the place to the next free peer. When no peer
+is free, print this line. Each time messages arrive, read meta and the roster
+again, and offer the open places to new free peers, for example a peer that
+just joined the gossip:
 
 ```text
 graph · waiting · $INSTANCE · <n> places open

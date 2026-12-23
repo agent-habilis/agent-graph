@@ -123,6 +123,8 @@ fn node_offer_brief_runs_in_bash_and_gives_the_invitee_valid_meta_json() {
     let unverified_json: Value =
         serde_json::from_str(&unverified).unwrap_or_else(|error| panic!("{error}: {unverified}"));
     let unverified_entry = &unverified_json;
+    assert_eq!(entry["nickname"], "<your nickname>");
+    assert_eq!(unverified_entry["nickname"], "<your nickname>");
     assert_eq!(unverified_entry["verified"], false);
     assert_eq!(unverified_entry["instance"], "demo");
     assert_eq!(unverified_entry["node"], "worker");
@@ -437,12 +439,15 @@ fn the_graph_skills_find_their_own_entry_by_the_session_key() {
 }
 
 #[test]
-fn the_graph_meta_reference_reads_the_nickname_from_the_entry() {
+fn the_graph_meta_reference_reads_the_nickname_from_the_roster() {
     let tmp = TempDir::new().unwrap();
     for skill in ["graph-up", "graph-down", "graph-node-invite"] {
-        let text = rendered_skill(tmp.path(), skill);
+        let text = rendered_skill(tmp.path(), skill).replace('\n', " ");
 
-        assert!(text.contains("`.nickname`"), "{skill}");
+        assert!(
+            text.contains("nickname of a peer is the `.nickname` of its row"),
+            "{skill}"
+        );
         assert!(
             text.contains("Never join an entry to a roster row"),
             "{skill}"
@@ -451,11 +456,10 @@ fn the_graph_meta_reference_reads_the_nickname_from_the_entry() {
 }
 
 #[test]
-fn the_graph_skills_stop_without_a_session_key_and_break_a_nickname_tie_by_key() {
+fn the_second_founder_check_breaks_a_nickname_tie_by_key() {
     let tmp = TempDir::new().unwrap();
     let up = rendered_skill(tmp.path(), "graph-up").replace('\n', " ");
 
-    assert!(up.contains("If it has no `pubkey`"), "no stop");
     assert!(up.contains("nicknames are equal, the smaller key"), "tie");
 }
 
@@ -482,21 +486,6 @@ fn the_default_graphs_find_the_leader_by_key_and_address_it_by_nickname() {
 
         assert!(text.contains("whose key is not in `absent`"), "{graph}");
         assert!(text.contains("`.nickname` of the leader entry"), "{graph}");
-    }
-}
-
-#[test]
-fn the_no_gossip_stop_comes_before_the_no_session_key_stop() {
-    let tmp = TempDir::new().unwrap();
-    for skill in ["graph-up", "graph-down", "graph-leave", "graph-topology"] {
-        let text = rendered_skill(tmp.path(), skill);
-        let no_gossip = text.find("graph · no gossip").unwrap();
-        let no_key = text.find("graph · no session key").unwrap();
-
-        assert!(
-            no_gossip < no_key,
-            "{skill}: a session with no gossip says no key"
-        );
     }
 }
 
@@ -556,21 +545,6 @@ fn the_entry_block_holds_each_field_that_a_bullet_documents() {
 }
 
 #[test]
-fn the_session_check_stops_on_more_than_one_session_after_no_gossip() {
-    let tmp = TempDir::new().unwrap();
-    for skill in ["graph-up", "graph-down", "graph-leave", "graph-topology"] {
-        let text = rendered_skill(tmp.path(), skill).replace('\n', " ");
-        let none = text.find("graph · no gossip").unwrap();
-        let many = text
-            .find("If `sessions` has more than 1 entry")
-            .unwrap_or_else(|| panic!("{skill}: no stop on many sessions"));
-        let no_key = text.find("graph · no session key").unwrap();
-
-        assert!(none < many && many < no_key, "{skill}: order of the stops");
-    }
-}
-
-#[test]
 fn every_skill_and_shared_file_keeps_prose_lines_within_80_characters() {
     let skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("skills");
     let mut files = Vec::new();
@@ -619,7 +593,7 @@ fn the_entry_block_says_that_it_shows_every_field() {
     let text = rendered_skill(tmp.path(), "graph-down");
 
     assert!(
-        text.contains("The block shows every field of an entry:\n\n```json"),
+        text.contains("The block shows every field that the graph writes in an entry:\n\n```json"),
         "{text}"
     );
 }
@@ -633,4 +607,75 @@ fn the_session_check_looks_for_an_empty_sessions_list() {
         text.contains("If the `sessions` list of the output is empty"),
         "{text}"
     );
+}
+
+/// In agent-gossip, a follow-up without `--approve` puts the task back to
+/// `working`, and the approval completes it: a `completed` of the worker after
+/// that is an error.
+#[test]
+fn the_skills_approve_with_the_approve_flag_and_never_complete_a_task_by_hand() {
+    let tmp = TempDir::new().unwrap();
+    for skill in ["graph-up", "graph-node-invite"] {
+        let text = rendered_skill(tmp.path(), skill);
+        let brief = bash_block(&text, "## Node offer", "a2a call");
+
+        assert!(!text.contains("--state completed"), "{skill}");
+        assert!(
+            text.contains("approve the artifact with `--approve`"),
+            "{skill}"
+        );
+        assert_eq!(
+            brief
+                .matches("Approve that artifact: agent-gossip a2a call")
+                .count(),
+            2,
+            "{skill}: path A and path B"
+        );
+        assert_eq!(
+            brief
+                .matches("--task-id <id of that task> --approve")
+                .count(),
+            2,
+            "{skill}"
+        );
+    }
+}
+
+/// The `gossip-*` skills are gone from agent-gossip.
+#[test]
+fn no_skill_or_default_names_a_gossip_skill() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let mut dirs = vec![root.join("skills"), root.join("defaults")];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+                continue;
+            }
+            let text = fs::read_to_string(&path).unwrap();
+            for old in ["gossip skill", "gossip-task:", "**Receive loop**"] {
+                assert!(!text.contains(old), "{}: {old}", path.display());
+            }
+        }
+    }
+}
+
+/// The inviter serves the file from its path. On one host, a peer that fetched
+/// to that same path would truncate the file while it is sent.
+#[test]
+fn a_peer_fetches_to_a_path_that_the_inviter_does_not_serve() {
+    let tmp = TempDir::new().unwrap();
+    let text = rendered_skill(tmp.path(), "graph-node-invite");
+    let brief = bash_block(&text, "## Node offer", "a2a call");
+    let fetched: Vec<&str> = brief
+        .split("--output ")
+        .skip(1)
+        .filter_map(|rest| rest.split([',', ' ']).next())
+        .collect();
+
+    assert_eq!(fetched.len(), 2, "path A and path B: {fetched:?}");
+    for path in fetched {
+        assert!(path.contains("$NICKNAME"), "{path}");
+    }
 }

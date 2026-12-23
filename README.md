@@ -22,6 +22,7 @@ cargo install --git https://github.com/agent-habilis/agent-graph
 agent-graph plug
 ```
 
+The graph skills need [agent-gossip](https://github.com/agent-habilis/agent-gossip) 0.20.5 or later.
 `plug` writes the agent skills into each agent on this machine. See [Skills](#skills).
 
 ## Layout

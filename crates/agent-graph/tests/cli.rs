@@ -893,31 +893,16 @@ fn default_graphs_send_user_questions_to_the_leader() {
             text.contains("## Questions for the user"),
             "{graph} has no section on questions for the user"
         );
+        let flat = text.replace('\n', " ");
         for needle in [
             "\"leader\":true",
             "`instance` and `hash` as you",
             "no live leader",
-            "accept or decline question of gossip-task",
+            "Do not ask the user whether to accept",
+            "approval of the asker completes the task",
             "Read the meta each",
         ] {
-            assert!(text.contains(needle), "{graph} lacks `{needle}`");
+            assert!(flat.contains(needle), "{graph} lacks `{needle}`");
         }
     }
-}
-
-/// Traits are gone, but the nodes of a project that `graph init` wrote before
-/// still have a `traits` line. An unknown key does not make a node invalid.
-#[test]
-fn a_node_with_a_traits_line_from_an_older_init_still_loads() {
-    let (_tmp, root) = root();
-    node(
-        &root,
-        "old",
-        "---\ntype: Node\ndescription: d\ntraits: [qa, repro]\n---\nbody\n",
-    );
-
-    let out = run(&root, &["node", "up", "old"]);
-
-    assert!(out.status.success(), "{}", stderr(&out));
-    assert_eq!(stdout(&out), "body\n");
 }

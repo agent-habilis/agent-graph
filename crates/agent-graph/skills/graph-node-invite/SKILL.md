@@ -11,10 +11,7 @@ node to its `count`. After that, any peer can add a peer to a node with this
 skill. A node can have more peers than its `count`. The new peer is a free peer
 of the gossip. It joins the graph that this agent is a peer of.
 
-This skill runs in a session that is already in a gossip. It uses the
-**Receive loop**, **Decisions**, **Event handling**, and **Task tracking**
-sections of the gossip skill that joined the gossip. Obey them here too: keep
-the bell armed, and track each task in the todo widget.
+This skill runs in a session that is already in a gossip.
 
 Graph management is permitted with any peer of the gossip, also for a node
 that has no `external` edge.
@@ -32,6 +29,8 @@ graph · usage · /graph-node-invite <node> [<peer>]
 ```
 
 <!-- include path="../shared/gossip-session.md" -->
+
+<!-- include path="../shared/gossip-tasks.md" -->
 
 <!-- include path="../shared/graph-meta.md" -->
 
@@ -92,7 +91,7 @@ graph · usage · /graph-node-invite <node> [<peer>]
 
 <!-- include path="../shared/offer-drive.md" -->
 
-After a `failed` or `task_timeout`: with `<peer>`, print
+When the offer ends without a `loaded` artifact: with `<peer>`, print
 `graph · <peer> declined · $INSTANCE · <node>`, then stop. Without `<peer>`,
 offer the place to the next free peer, the same way as step 3.
 
