@@ -869,3 +869,21 @@ fn an_offer_with_a_bad_name_is_declined_before_anything_is_written() {
         assert!(!lab.env("bob").home.join(".agent-graph").exists());
     }
 }
+
+#[test]
+fn a_graph_does_not_start_with_a_name_too_long_for_a_label() {
+    let lab = Lab::new(4_100_002_100, &["ann", "bob", "cid"]);
+    // `graph · <instance> · worker` is 17 characters and the instance.
+    let long = "a".repeat(104);
+
+    let error = up(&lab.env("ann"), "squad", None, Some(&long)).unwrap_err();
+
+    assert!(error.to_string().contains("120"), "{error}");
+    assert_eq!(lab.entry("ann"), Value::Null);
+    assert_eq!(lab.offers(), []);
+
+    up(&lab.env("ann"), "squad", None, Some(&long[1..])).unwrap();
+    for (id, peer) in lab.offers() {
+        join(&lab.env(&peer), &id).unwrap();
+    }
+}

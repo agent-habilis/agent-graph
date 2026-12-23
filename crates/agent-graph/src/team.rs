@@ -68,6 +68,9 @@ fn check_name(name: &str) -> Result<()> {
     Ok(())
 }
 
+/// `agent-gossip` cuts a longer task label, and a cut node id names no node.
+const MAX_LABEL_CHARS: usize = 120;
+
 fn label(instance: &str, node: &str) -> String {
     format!("graph · {instance} · {node}")
 }
@@ -311,6 +314,12 @@ pub(crate) fn up(
     // An offer carries its node id in the label.
     for Place { id, .. } in &places {
         check_name(id)?;
+        let length = label(&running.instance, id).chars().count();
+        if length > MAX_LABEL_CHARS {
+            bail!(
+                "the offer of node {id} would have a label of {length} characters, and agent-gossip keeps {MAX_LABEL_CHARS}: give a shorter instance name"
+            );
+        }
     }
 
     let session = env.session()?;
