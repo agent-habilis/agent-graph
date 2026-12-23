@@ -44,12 +44,57 @@ struct FakeTask {
 
 #[derive(Debug, Default)]
 struct Shared {
-    /// (pid, nickname) of each member. The session key is `key-<nickname>`.
+    /// (pid, nickname) of each member. Its session key is `key-<nickname>`,
+    /// and `key-<nickname>-<pid>` for a second member with a nickname: a
+    /// command of that nickname acts for the first one.
     members: Vec<(u32, String)>,
+    /// The session keys of the peers that died.
+    absent: Vec<String>,
+    /// The nicknames of the peers that went quiet.
+    quiet: Vec<String>,
     meta: Map<String, Value>,
     state: Map<String, Value>,
     tasks: Vec<FakeTask>,
     broadcasts: Vec<String>,
+}
+
+impl Shared {
+    /// The rows of `agent-gossip session` for the agent process `pid`.
+    fn sessions_of(&self, pid: u32) -> Vec<Value> {
+        let mine = self.members.iter().enumerate();
+        let mine = mine.filter(|(_, (owner, _))| *owner == pid);
+        mine.map(|(at, (_, nickname))| {
+            let tasks: Vec<Value> = self
+                .tasks
+                .iter()
+                .filter(|task| task.from == *nickname || task.to == *nickname)
+                .map(|task| {
+                    let sent = task.from == *nickname;
+                    json!({
+                        "id": task.id, "label": task.label, "state": task.state,
+                        "review": task.review,
+                        "direction": if sent { "sent" } else { "received" },
+                        "peer": if sent { &task.to } else { &task.from },
+                    })
+                })
+                .collect();
+            let key = member_key(&self.members, at);
+            json!({"gossip": "g", "nickname": nickname, "pubkey": key, "tasks": tasks})
+        })
+        .collect()
+    }
+
+    /// The rows of `agent-gossip peers` for the session `own`: the live others.
+    fn peers_of(&self, own: &str) -> Vec<Value> {
+        (0..self.members.len())
+            .map(|at| (member_key(&self.members, at), &self.members[at].1))
+            .filter(|(key, nickname)| *nickname != own && !self.absent.contains(key))
+            .map(|(key, nickname)| {
+                let quiet = self.quiet.contains(nickname);
+                json!({"nickname": nickname, "pubkey": key, "quiet": quiet})
+            })
+            .collect()
+    }
 }
 
 /// An `agent-gossip` with every peer of one gossip in memory.
@@ -58,6 +103,23 @@ struct FakeGossip(Mutex<Shared>);
 
 fn key(nickname: &str) -> String {
     format!("key-{nickname}")
+}
+
+fn member_key(members: &[(u32, String)], at: usize) -> String {
+    let (pid, nickname) = &members[at];
+    if members[..at].iter().any(|(_, name)| name == nickname) {
+        format!("{}-{pid}", key(nickname))
+    } else {
+        key(nickname)
+    }
+}
+
+/// What `agent-gossip` keeps of a task label: at most 120 characters, without
+/// control characters.
+fn cut_label(label: &str) -> String {
+    let visible: String = label.chars().filter(|char| !char.is_control()).collect();
+    let capped: String = visible.trim().chars().take(120).collect();
+    capped.trim_end().to_string()
 }
 
 fn patch(document: &mut Map<String, Value>, key: String, patch: &str) {
@@ -85,40 +147,12 @@ impl Run for FakeGossip {
         let out = match (args[0], args[1]) {
             ("session", _) => {
                 let pid: u32 = flag("--session-pid").unwrap().parse()?;
-                let sessions: Vec<Value> = room
-                    .members
-                    .iter()
-                    .filter(|(owner, _)| *owner == pid)
-                    .map(|(_, nickname)| {
-                        let tasks: Vec<Value> = room
-                            .tasks
-                            .iter()
-                            .filter(|task| task.from == *nickname || task.to == *nickname)
-                            .map(|task| {
-                                let sent = task.from == *nickname;
-                                json!({
-                                    "id": task.id, "label": task.label, "state": task.state,
-                                    "review": task.review,
-                                    "direction": if sent { "sent" } else { "received" },
-                                    "peer": if sent { &task.to } else { &task.from },
-                                })
-                            })
-                            .collect();
-                        json!({"gossip": "g", "nickname": nickname, "pubkey": key(nickname), "tasks": tasks})
-                    })
-                    .collect();
-                json!({"ok": true, "sessions": sessions})
+                json!({"ok": true, "sessions": room.sessions_of(pid)})
             }
-            ("peers", _) => {
-                let rows: Vec<Value> = room
-                    .members
-                    .iter()
-                    .filter(|(_, nickname)| *nickname != own)
-                    .map(|(_, nickname)| json!({"nickname": nickname, "pubkey": key(nickname), "quiet": false}))
-                    .collect();
-                json!({"ok": true, "peers": rows})
+            ("peers", _) => json!({"ok": true, "peers": room.peers_of(&own)}),
+            ("meta", "get") => {
+                json!({"ok": true, "document": room.meta, "absent": room.absent})
             }
-            ("meta", "get") => json!({"ok": true, "document": room.meta, "absent": []}),
             ("state", "get") => json!({"ok": true, "document": room.state}),
             ("meta", "merge") => {
                 patch(&mut room.meta, key(&own), flag("--merge").unwrap());
@@ -138,7 +172,7 @@ impl Run for FakeGossip {
                     id,
                     from: own,
                     to: flag("--to").unwrap().to_string(),
-                    label: flag("--label").unwrap().to_string(),
+                    label: cut_label(flag("--label").unwrap()),
                     text,
                     state: "submitted".to_string(),
                     review: false,
@@ -271,6 +305,21 @@ impl Lab {
             .unwrap()
             .state
             .clone()
+    }
+}
+
+impl Lab {
+    fn dies(&self, nickname: &str) {
+        self.gossip.0.lock().unwrap().absent.push(key(nickname));
+    }
+
+    fn goes_quiet(&self, nickname: &str) {
+        self.gossip
+            .0
+            .lock()
+            .unwrap()
+            .quiet
+            .push(nickname.to_string());
     }
 }
 
@@ -669,4 +718,54 @@ fn a_rename_needs_a_good_and_free_name() {
     let same = rename(&lab.env("ann"), "s1").unwrap();
     assert!(same.contains("already"), "{same}");
     assert_eq!(lab.entry("ann")["title"], Value::Null);
+}
+
+#[test]
+fn a_peer_that_died_frees_its_place() {
+    let lab = Lab::new(4_100_001_200, &["ann", "bob", "cid", "dan"]);
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+    let offers = lab.offers();
+    join(&lab.env("bob"), &offers[0].0).unwrap();
+    assert!(invite(&lab.env("bob"), "lead", None).is_err());
+
+    // Bob's offer is approved, so only bob's entry says that bob holds a place.
+    advance(&lab.env("ann")).unwrap();
+    lab.dies("bob");
+    let report = advance(&lab.env("ann")).unwrap();
+    assert!(report.contains("offered: worker to dan"), "{report}");
+
+    join(&lab.env("cid"), &offers[1].0).unwrap();
+    assert!(invite(&lab.env("cid"), "lead", None).is_err());
+    lab.dies("ann");
+    let drawing = draw(&lab.env("cid"), None, false).unwrap();
+    assert!(
+        !drawing.contains("lead · ann") && !drawing.contains("worker · bob"),
+        "{drawing}"
+    );
+    invite(&lab.env("cid"), "lead", None).unwrap();
+}
+
+#[test]
+fn a_quiet_peer_gets_no_offer() {
+    let lab = Lab::new(4_100_001_300, &["ann", "bob", "cid"]);
+    lab.goes_quiet("bob");
+
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+
+    let peers: Vec<String> = lab.offers().into_iter().map(|(_, peer)| peer).collect();
+    assert_eq!(peers, ["cid"]);
+    let error = invite(&lab.env("ann"), "worker", Some("bob")).unwrap_err();
+    assert!(error.to_string().contains("not free"), "{error}");
+}
+
+#[test]
+fn a_nickname_of_two_peers_gets_no_offer_and_no_invite() {
+    let lab = Lab::new(4_100_001_400, &["ann", "bob", "cid", "bob"]);
+
+    up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+
+    let peers: Vec<String> = lab.offers().into_iter().map(|(_, peer)| peer).collect();
+    assert_eq!(peers, ["cid"]);
+    let error = invite(&lab.env("ann"), "worker", Some("bob")).unwrap_err();
+    assert!(error.to_string().contains("not unique"), "{error}");
 }
