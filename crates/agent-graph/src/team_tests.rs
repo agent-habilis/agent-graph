@@ -847,3 +847,25 @@ fn a_bare_entry_with_the_instance_is_no_rival_founder() {
     assert!(!still.contains("keeps it"), "{still}");
     assert_eq!(lab.entry("zed")["instance"], "s1");
 }
+
+#[test]
+fn an_offer_with_a_bad_name_is_declined_before_anything_is_written() {
+    for (base, instance, graph, node) in [
+        (4_100_001_800, "a b", "squad", "worker"),
+        (4_100_001_900, "s1", "sq uad", "worker"),
+        (4_100_002_000, "s1", "squad", "wor ker"),
+    ] {
+        let lab = Lab::new(base, &["ann", "bob"]);
+        up(&lab.env("ann"), "squad", None, Some("s1")).unwrap();
+        let patch = json!({ "instance": instance, "graph": graph });
+        lab.set_meta("ann", &patch.to_string());
+        let id = lab.call("ann", "bob", &label(instance, node));
+
+        let error = format!("{:#}", join(&lab.env("bob"), &id).unwrap_err());
+
+        assert!(error.contains("bad name"), "{error}");
+        assert_eq!(lab.task_state(&id), "failed");
+        assert_eq!(lab.entry("bob"), Value::Null);
+        assert!(!lab.env("bob").home.join(".agent-graph").exists());
+    }
+}

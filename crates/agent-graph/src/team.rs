@@ -59,7 +59,11 @@ fn cleared() -> Value {
 fn check_name(name: &str) -> Result<()> {
     let valid = |letter: char| letter.is_ascii_alphanumeric() || "._@/-".contains(letter);
     if name.is_empty() || !name.chars().all(valid) {
-        bail!("bad name `{name}`: use only A-Z a-z 0-9 . _ @ / -");
+        // The name can be a peer's text, and this error goes to a terminal.
+        bail!(
+            "bad name `{}`: use only A-Z a-z 0-9 . _ @ / -",
+            name.escape_debug()
+        );
     }
     Ok(())
 }
@@ -671,6 +675,11 @@ pub(crate) fn join(env: &Env<'_>, task_id: &str) -> Result<String> {
     if task.is_over() {
         bail!("the offer is over: its state is {}", task.state);
     }
+    // A peer wrote these names, so they are checked before anything is written.
+    if let Err(error) = check_name(instance).and_then(|()| check_name(node)) {
+        session.decline(task, &format!("{error:#}"))?;
+        return Err(error.context("declined the offer"));
+    }
     let room = session.room()?;
     let own = room.entry(&session.pubkey);
     let answer = match own["instance"].as_str() {
@@ -734,6 +743,7 @@ fn accept_offer(
     let running = Running::of(room.entry(inviter))
         .filter(|running| running.instance == instance)
         .ok_or_else(|| anyhow!("{} is not in graph {instance}", task.peer))?;
+    check_name(&running.graph)?;
     if task.state == "submitted" {
         session.accept(task, &format!("joining {instance}"))?;
     }
