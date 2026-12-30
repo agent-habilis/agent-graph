@@ -1,5 +1,6 @@
 #![feature(coroutines)]
 
+mod dashboard;
 mod names;
 mod role;
 mod screen;
@@ -16,6 +17,7 @@ use agent_graph_core::graph::{self, Graph};
 use agent_graph_core::name;
 use agent_graph_core::node::{self, Count};
 use anyhow::{Context, Result, anyhow, bail};
+pub use dashboard::show_dashboard;
 pub use screen::show;
 use serde_json::Value;
 
