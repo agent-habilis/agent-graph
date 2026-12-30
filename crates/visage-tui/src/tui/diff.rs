@@ -209,7 +209,6 @@ fn style(out: &mut String, pen: &mut Pen, fg: i32, bg: i32, attrs: u8) {
 #[cfg(test)]
 mod tests {
     use super::{CLEAR_LINE, RESET, diff};
-    use crate::tui::color;
     use crate::tui::screen_buffer::ScreenBuffer;
 
     fn set(buffer: &mut ScreenBuffer, x: i32, y: i32, text: &str) {
@@ -305,11 +304,11 @@ mod tests {
         let mut new = ScreenBuffer::new(3, 1);
         for index in 0..3 {
             new.chars[index] = "x".to_string();
-            new.fg[index] = color::palette(1);
+            new.fg[index] = 1;
         }
         let out = diff(Some(&old), &new);
         // Exactly one `38...m`-shaped SGR sequence, i.e. one occurrence of
-        // the palette-1 foreground code, even though three cells changed.
+        // the red foreground code, even though three cells changed.
         assert_eq!(
             out.matches("31m").count(),
             1,

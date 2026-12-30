@@ -185,7 +185,7 @@ mod tests {
 
     fn text(view: Option<View>) -> String {
         match view {
-            Some(View::Text(value)) => value.to_string(),
+            Some(View::Text(_, value)) => value.to_string(),
             other => panic!("expected text, got {other:?}"),
         }
     }

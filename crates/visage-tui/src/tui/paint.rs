@@ -358,7 +358,6 @@ pub(crate) fn index(buffer: &ScreenBuffer, row: i32, col: i32) -> usize {
 mod tests {
     use super::{ScreenBuffer, paint};
     use crate::tui::arena::Arena;
-    use crate::tui::color;
     use crate::tui::tag::Tag;
     use crate::tui::truncate::Truncate;
     use crate::tui::width;
@@ -388,7 +387,7 @@ mod tests {
         let root = arena.create(Tag::Box);
         {
             let n = arena.node_mut(root);
-            n.bg = color::palette(1);
+            n.bg = 1;
             n.lx = 0;
             n.ly = 0;
             n.lw = 3;
@@ -398,9 +397,8 @@ mod tests {
         paint(&mut buffer, &arena, root);
         for bg in &buffer.bg {
             assert_eq!(
-                *bg,
-                color::palette(1),
-                "a background fills the whole border box with palette one"
+                *bg, 1,
+                "a background fills the whole border box with its color"
             );
         }
     }

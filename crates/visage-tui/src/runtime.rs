@@ -111,9 +111,11 @@ mod tests {
     use crate::component::{ComponentBox, Step};
     use crate::runtime::Runtime;
     use crate::signal::Signal;
+    use crate::style::{Attrs, Color};
     use crate::tui::layout_state::LayoutState;
-    use crate::tui::screen_buffer;
-    use crate::view::{Align, Border, BoxProps, View};
+    use crate::tui::screen_buffer::ScreenBuffer;
+    use crate::tui::tui_host::TuiHost;
+    use crate::view::{Align, Border, BoxProps, Direction, TextProps, View};
     fn counter(count: Signal<i32>) -> ComponentBox {
         Box::pin(
             #[coroutine]
@@ -305,7 +307,69 @@ mod tests {
         assert_eq!(screen(view, 9, 4), ["bcdef", "hijkl", "─────", ""]);
     }
 
-    fn row_text(buffer: &screen_buffer::ScreenBuffer) -> String {
+    fn frame(app: &mut Runtime<TuiHost>, shown: Option<&ScreenBuffer>) -> (String, ScreenBuffer) {
+        super::render_frame(app, &mut LayoutState::new(), shown, 6, 3)
+    }
+
+    #[test]
+    fn colors_and_attributes_reach_the_cells_and_a_new_color_repaints() {
+        let color = Signal::new(Color::Magenta);
+        let text_color = color.clone();
+        let mut app = Runtime::terminal(Box::pin(
+            #[coroutine]
+            static move || {
+                loop {
+                    let text = TextProps {
+                        fg: text_color.get(),
+                        attrs: Attrs::BOLD | Attrs::UNDERLINE,
+                        ..TextProps::default()
+                    };
+                    let square = BoxProps {
+                        border: Border::Single,
+                        border_fg: Color::Red,
+                        fg: Color::Green,
+                        bg: Color::BrightWhite,
+                        ..BoxProps::default()
+                    };
+                    yield Step::View(View::boxed(
+                        square,
+                        vec![View::boxed(
+                            BoxProps {
+                                direction: Direction::Row,
+                                ..BoxProps::default()
+                            },
+                            vec![View::styled_text(text, "ab"), View::text("cd")],
+                        )],
+                    ));
+                }
+            },
+        ));
+        let (_, first) = frame(&mut app, None);
+        let cell = |buffer: &ScreenBuffer, index: usize| {
+            (buffer.fg[index], buffer.bg[index], buffer.attrs[index])
+        };
+        let bg = Color::BrightWhite.packed();
+        let bold_underline = (Attrs::BOLD | Attrs::UNDERLINE).bits();
+        assert_eq!(cell(&first, 0), (Color::Red.packed(), bg, 0), "border");
+        assert_eq!(
+            cell(&first, 7),
+            (Color::Magenta.packed(), bg, bold_underline),
+            "styled text on the background of its box"
+        );
+        assert_eq!(
+            cell(&first, 9),
+            (Color::Green.packed(), bg, 0),
+            "plain text takes the color of its box"
+        );
+
+        color.set(Color::BrightBlue);
+        assert!(app.tick());
+        let (bytes, _) = frame(&mut app, Some(&first));
+        assert!(bytes.contains("ab") && !bytes.contains("cd"), "{bytes:?}");
+        assert!(bytes.contains("94"), "{bytes:?}");
+    }
+
+    fn row_text(buffer: &ScreenBuffer) -> String {
         buffer
             .chars
             .iter()

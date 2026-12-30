@@ -1,11 +1,11 @@
-//! What a component yields: what to show, not how. Colors are packed `i32`s
-//! from [`crate::tui::color`]. Sizes are cells, with no percentages.
+//! What a component yields: what to show, not how. Sizes are cells, with no
+//! percentages.
 
 use std::fmt;
 use std::rc::Rc;
 
 use crate::component::ComponentBox;
-use crate::tui::color::DEFAULT_COLOR;
+use crate::style::{Attrs, Color};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Direction {
     #[default]
@@ -65,7 +65,7 @@ impl Padding {
 /// A `box` node's props. `width`/`height` of `None` means "auto" (sized
 /// from content, per `visage-tui`'s `-1` sentinel); `Some(n)` is an
 /// absolute cell count.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct BoxProps {
     pub direction: Direction,
     pub width: Option<u16>,
@@ -77,9 +77,12 @@ pub struct BoxProps {
     pub justify: Justify,
     pub align: Align,
     pub border: Border,
-    /// Packed color (see `tui::color`); `DEFAULT_COLOR` inherits.
-    pub fg: i32,
-    pub bg: i32,
+    /// The color of the border. [`Color::Inherit`] takes `fg`.
+    pub border_fg: Color,
+    /// The color of the content: text, lines, and the boxes in it.
+    pub fg: Color,
+    /// Fills the box, with its border.
+    pub bg: Color,
     /// Takes the box out of the flow, and puts it at this `(x, y)` from the
     /// top-left cell of its parent's content.
     pub at: Option<(i32, i32)>,
@@ -88,24 +91,13 @@ pub struct BoxProps {
     pub scroll: (i32, i32),
 }
 
-impl Default for BoxProps {
-    fn default() -> Self {
-        Self {
-            direction: Direction::default(),
-            width: None,
-            height: None,
-            flex: 0,
-            padding: Padding::default(),
-            gap: 0,
-            justify: Justify::default(),
-            align: Align::default(),
-            border: Border::default(),
-            fg: DEFAULT_COLOR,
-            bg: DEFAULT_COLOR,
-            at: None,
-            scroll: (0, 0),
-        }
-    }
+/// How a text looks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct TextProps {
+    pub fg: Color,
+    pub bg: Color,
+    /// Added to the attributes of the parents.
+    pub attrs: Attrs,
 }
 
 /// A nested component: its own independent component, mounted (or
@@ -135,7 +127,7 @@ pub type Wire = Vec<(i32, i32)>;
 /// `Text`/`Box`'s own inner fields (`Rc<str>`, `BoxProps`) where needed.
 #[derive(Debug)]
 pub enum View {
-    Text(Rc<str>),
+    Text(TextProps, Rc<str>),
     Box(BoxProps, Vec<View>),
     /// Lines between points, under the siblings that come after it. Takes no
     /// room in the flow. Where lines meet they join: `┴`, `┬`, `┼`.
@@ -156,7 +148,12 @@ impl fmt::Debug for ComponentView {
 impl View {
     #[must_use]
     pub fn text(value: &str) -> Self {
-        View::Text(Rc::from(value))
+        Self::styled_text(TextProps::default(), value)
+    }
+
+    #[must_use]
+    pub fn styled_text(props: TextProps, value: &str) -> Self {
+        View::Text(props, Rc::from(value))
     }
 
     #[must_use]

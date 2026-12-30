@@ -9,10 +9,10 @@ use visage_tui::terminal::{
     self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
 };
 use visage_tui::view::{Align, Border, Justify};
-use visage_tui::{BoxProps, ComponentBox, Signal, Step, View};
+use visage_tui::{Attrs, BoxProps, Color, ComponentBox, Signal, Step, TextProps, View};
 
 use crate::names::Names;
-use crate::tree::{Layout, NODE_HEIGHT, NODE_WIDTH, Tree};
+use crate::tree::{Layout, NODE_HEIGHT, NODE_WIDTH, Node, Tree};
 
 /// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
@@ -85,12 +85,12 @@ impl Camera {
         let top = self.top.peek();
         let below = old.nodes.iter().enumerate();
         let first = below
-            .filter(|(_, node)| node.1 >= top)
-            .min_by_key(|(_, node)| node.1);
+            .filter(|(_, node)| node.y >= top)
+            .min_by_key(|(_, node)| node.y);
         if let Some((index, node)) = first
             && top > 0
         {
-            self.top.set(new.nodes[index].1 - (node.1 - top));
+            self.top.set(new.nodes[index].y - (node.y - top));
         }
         self.layout.set(Rc::new(new));
     }
@@ -134,6 +134,10 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
                     scroll: camera.offset(size.get()),
                     ..BoxProps::default()
                 };
+                let help = TextProps {
+                    attrs: Attrs::DIM,
+                    ..TextProps::default()
+                };
                 // Its own component, so a scroll does not render it again.
                 let tree = View::component(canvas, camera.layout.clone());
                 yield Step::View(View::boxed(
@@ -141,7 +145,10 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
                         flex: 1,
                         ..BoxProps::default()
                     },
-                    vec![View::boxed(window, vec![tree]), View::text(HELP)],
+                    vec![
+                        View::boxed(window, vec![tree]),
+                        View::styled_text(help, HELP),
+                    ],
                 ));
             }
         },
@@ -161,24 +168,82 @@ fn canvas(layout: Signal<Rc<Layout>>) -> ComponentBox {
                     ..BoxProps::default()
                 };
                 let mut children = vec![View::wires(layout.wires.clone())];
-                children.extend(layout.nodes.iter().map(|(x, y, name)| node(*x, *y, name)));
+                children.extend(layout.nodes.iter().map(square));
                 yield Step::View(View::boxed(props, children));
             }
         },
     )
 }
 
-fn node(x: i32, y: i32, name: &str) -> View {
+/// How the nodes of one level look: the lines of the square, its background, and
+/// the name in it.
+struct Look {
+    border: Color,
+    fill: Color,
+    text: Color,
+    attrs: Attrs,
+}
+
+/// One look for each level, so that the nodes of a level that continues on more
+/// lines are easy to find.
+const LOOKS: [Look; 6] = [
+    Look {
+        border: Color::BrightWhite,
+        fill: Color::Magenta,
+        text: Color::BrightWhite,
+        attrs: Attrs::BOLD,
+    },
+    Look {
+        border: Color::Cyan,
+        fill: Color::Inherit,
+        text: Color::BrightCyan,
+        attrs: Attrs::BOLD,
+    },
+    Look {
+        border: Color::Black,
+        fill: Color::Yellow,
+        text: Color::Black,
+        attrs: Attrs::NONE,
+    },
+    Look {
+        border: Color::Green,
+        fill: Color::Inherit,
+        text: Color::BrightGreen,
+        attrs: Attrs::UNDERLINE,
+    },
+    Look {
+        border: Color::BrightWhite,
+        fill: Color::Blue,
+        text: Color::BrightWhite,
+        attrs: Attrs::ITALIC,
+    },
+    Look {
+        border: Color::Red,
+        fill: Color::Inherit,
+        text: Color::BrightRed,
+        attrs: Attrs::NONE,
+    },
+];
+
+fn square(node: &Node) -> View {
+    let look = &LOOKS[node.level % LOOKS.len()];
     let props = BoxProps {
-        at: Some((x, y)),
+        at: Some((node.x, node.y)),
         width: Some(NODE_WIDTH),
         height: Some(NODE_HEIGHT),
         border: Border::Single,
+        border_fg: look.border,
+        bg: look.fill,
         align: Align::Center,
         justify: Justify::Center,
         ..BoxProps::default()
     };
-    View::boxed(props, vec![View::text(name)])
+    let text = TextProps {
+        fg: look.text,
+        attrs: look.attrs,
+        ..TextProps::default()
+    };
+    View::boxed(props, vec![View::styled_text(text, &node.name)])
 }
 
 fn on_event(camera: &Camera, event: &Event, size: Size) -> ControlFlow<()> {
@@ -376,7 +441,7 @@ mod tests {
     fn a_new_width_makes_a_new_layout_and_keeps_the_first_node_in_place() {
         let camera = camera(6, SIZE);
         let (index, row) = (20, 4);
-        camera.top.set(camera.layout.peek().nodes[index].1 - row);
+        camera.top.set(camera.layout.peek().nodes[index].y - row);
         let name = format!("node-{}", index + 1);
         assert!(rows(&camera, SIZE)[7].contains(&name));
         for width in [120, 60, 30] {

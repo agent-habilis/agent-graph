@@ -3,18 +3,18 @@
 
 use std::rc::Rc;
 
-use crate::view::{BoxProps, Wire};
+use crate::view::{BoxProps, TextProps, Wire};
 
 pub trait Host {
     /// An opaque handle to a node this `Host` owns.
     type Node: Copy + Eq;
 
     fn create_box(&mut self, props: &BoxProps) -> Self::Node;
-    fn create_text(&mut self, value: &str) -> Self::Node;
+    fn create_text(&mut self, props: &TextProps, value: &str) -> Self::Node;
     fn create_wires(&mut self, wires: &Rc<[Wire]>) -> Self::Node;
     fn create_hole(&mut self) -> Self::Node;
 
-    fn set_text(&mut self, node: Self::Node, value: &str);
+    fn set_text(&mut self, node: Self::Node, props: &TextProps, value: &str);
     fn set_wires(&mut self, node: Self::Node, wires: &Rc<[Wire]>);
     fn set_box_props(&mut self, node: Self::Node, props: &BoxProps);
 

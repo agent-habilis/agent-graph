@@ -20,7 +20,7 @@ use crate::view::{ComponentView, View};
 /// its child's, recursively, since a component is transparent.
 pub(crate) fn node_of<Handle: Copy>(mounted: &Mounted<Handle>) -> Handle {
     match mounted {
-        Mounted::Text(node, _)
+        Mounted::Text(node, _, _)
         | Mounted::Box(node, _, _)
         | Mounted::Wires(node, _)
         | Mounted::Hole(node) => *node,
@@ -36,10 +36,10 @@ pub fn mount<Backend: Host>(
     view: View,
 ) -> Mounted<Backend::Node> {
     match view {
-        View::Text(text) => {
-            let node = host.create_text(&text);
+        View::Text(props, text) => {
+            let node = host.create_text(&props, &text);
             host.insert(parent, node, before);
-            Mounted::Text(node, text)
+            Mounted::Text(node, props, text)
         }
         View::Box(props, children) => {
             let node = host.create_box(&props);
@@ -144,11 +144,11 @@ pub fn patch<Backend: Host>(
     view: View,
 ) -> Mounted<Backend::Node> {
     match (old, view) {
-        (Mounted::Text(node, prev_text), View::Text(next_text)) => {
-            if prev_text.as_ref() != next_text.as_ref() {
-                host.set_text(node, &next_text);
+        (Mounted::Text(node, prev_props, prev_text), View::Text(next_props, next_text)) => {
+            if prev_props != next_props || prev_text != next_text {
+                host.set_text(node, &next_props, &next_text);
             }
-            Mounted::Text(node, next_text)
+            Mounted::Text(node, next_props, next_text)
         }
         (Mounted::Box(node, prev_props, prev_children), View::Box(next_props, next_children)) => {
             if prev_props != next_props {

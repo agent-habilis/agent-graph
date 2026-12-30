@@ -1,58 +1,26 @@
-//! Packed terminal colors and SGR emission, ported from
-//! `visage-tui/src/color/index.ts`.
+//! The colors and attributes of a cell, and the SGR codes for them.
 
-/// Terminal default (SGR 39/49) — `-1` rather than `0` because `0x000000`
-/// is a legitimate truecolor black.
+/// The default of the terminal (SGR 39/49). The other colors are `0..16`: the
+/// named ones of [`crate::style::Color`], in the order of their codes.
 pub const DEFAULT_COLOR: i32 = -1;
-const PALETTE: i32 = 0x0100_0000;
-const TRUECOLOR: i32 = 0x0200_0000;
 
-/// A 256-color palette index, packed for [`push`].
-#[must_use]
-pub fn palette(index: u8) -> i32 {
-    PALETTE | i32::from(index)
+/// Appends the SGR parameter that selects `color` as a foreground (`base = 30`)
+/// or a background (`base = 40`).
+fn push(out: &mut Vec<String>, color: i32, base: i32) {
+    let code = match color {
+        DEFAULT_COLOR => base + 9,
+        0..8 => base + color,
+        _ => base + 60 + (color - 8),
+    };
+    out.push(code.to_string());
 }
 
-/// A 24-bit truecolor value (`0xrrggbb`), packed for [`push`].
-#[must_use]
-pub fn truecolor(rgb: u32) -> i32 {
-    TRUECOLOR | (rgb & 0x00ff_ffff).cast_signed()
+pub fn push_fg(out: &mut Vec<String>, color: i32) {
+    push(out, color, 30);
 }
 
-/// Appends the SGR parameter(s) selecting `packed` as a foreground (`base =
-/// 30`) or background (`base = 40`) color. Mirrors `push`/`pushFg`/`pushBg`.
-pub fn push(out: &mut Vec<String>, packed: i32, base: i32) {
-    if packed == DEFAULT_COLOR {
-        out.push((base + 9).to_string()); // 39 / 49
-        return;
-    }
-    if packed & TRUECOLOR == TRUECOLOR {
-        let rgb = packed & 0x00ff_ffff;
-        out.push(format!(
-            "{};2;{};{};{}",
-            base + 8,
-            (rgb >> 16) & 0xff,
-            (rgb >> 8) & 0xff,
-            rgb & 0xff
-        ));
-        return;
-    }
-    let index = packed & 0xff;
-    if index < 8 {
-        out.push((base + index).to_string()); // 30-37 / 40-47
-    } else if index < 16 {
-        out.push((base + 60 + (index - 8)).to_string()); // 90-97 / 100-107
-    } else {
-        out.push(format!("{};5;{index}", base + 8)); // 38;5;n
-    }
-}
-
-pub fn push_fg(out: &mut Vec<String>, packed: i32) {
-    push(out, packed, 30);
-}
-
-pub fn push_bg(out: &mut Vec<String>, packed: i32) {
-    push(out, packed, 40);
+pub fn push_bg(out: &mut Vec<String>, color: i32) {
+    push(out, color, 40);
 }
 
 pub const BOLD: u8 = 1;
@@ -100,9 +68,7 @@ pub fn push_attrs(out: &mut Vec<String>, previous: u8, next: u8) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        DEFAULT_COLOR, INVERSE, UNDERLINE, palette, push_attrs, push_bg, push_fg, truecolor,
-    };
+    use super::{DEFAULT_COLOR, INVERSE, UNDERLINE, push_attrs, push_bg, push_fg};
 
     #[test]
     fn default_color_pushes_the_reset_code() {
@@ -123,50 +89,20 @@ mod tests {
     }
 
     #[test]
-    fn low_palette_indices_use_the_classic_codes() {
+    fn plain_colors_use_the_classic_codes() {
         let mut out = Vec::new();
-        push_fg(&mut out, palette(1)); // red
-        assert_eq!(
-            out,
-            vec!["31"],
-            "a low palette index uses the classic code 31"
-        );
+        push_fg(&mut out, 1); // red
+        assert_eq!(out, vec!["31"], "a plain color uses the classic code 31");
     }
 
     #[test]
-    fn bright_palette_indices_use_9x_and_10x() {
+    fn bright_colors_use_9x_and_10x() {
         let mut out = Vec::new();
-        push_fg(&mut out, palette(9)); // bright red: 30 + 60 + (9-8) = 91
-        assert_eq!(out, vec!["91"], "a bright palette index uses code 91");
+        push_fg(&mut out, 9); // bright red: 30 + 60 + (9-8) = 91
+        assert_eq!(out, vec!["91"], "a bright color uses code 91");
         let mut background = Vec::new();
-        push_bg(&mut background, palette(9)); // 40 + 60 + (9-8) = 101
-        assert_eq!(
-            background,
-            vec!["101"],
-            "a bright background index uses code 101"
-        );
-    }
-
-    #[test]
-    fn high_palette_indices_use_extended_syntax() {
-        let mut out = Vec::new();
-        push_fg(&mut out, palette(200));
-        assert_eq!(
-            out,
-            vec!["38;5;200"],
-            "a high palette index uses the extended syntax"
-        );
-    }
-
-    #[test]
-    fn truecolor_uses_the_24_bit_syntax() {
-        let mut out = Vec::new();
-        push_fg(&mut out, truecolor(0x0000_ff80));
-        assert_eq!(
-            out,
-            vec!["38;2;0;255;128"],
-            "truecolor uses the 24-bit syntax"
-        );
+        push_bg(&mut background, 9); // 40 + 60 + (9-8) = 101
+        assert_eq!(background, vec!["101"], "a bright background uses code 101");
     }
 
     #[test]

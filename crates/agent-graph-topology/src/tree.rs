@@ -51,6 +51,16 @@ fn row_width(widths: impl Iterator<Item = i32>) -> i32 {
         .unwrap_or(0)
 }
 
+/// A node of the tree, with its top-left cell.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Node {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    /// The root has level 0.
+    pub(crate) level: usize,
+    pub(crate) name: String,
+}
+
 /// A tree, or a part of one, with its top-left cell at `(0, 0)`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layout {
@@ -58,9 +68,8 @@ pub(crate) struct Layout {
     pub(crate) height: i32,
     /// The column of the middle of the root.
     center: i32,
-    /// The top-left cell of each node, with its name. A parent is before its
-    /// children, so the root is the first. The order does not depend on the width.
-    pub(crate) nodes: Vec<(i32, i32, String)>,
+    /// A parent is before its children, so the root is the first. The order does not depend on the width.
+    pub(crate) nodes: Vec<Node>,
     /// One line for each parent and child.
     pub(crate) wires: Vec<Wire>,
 }
@@ -109,7 +118,12 @@ impl Layout {
             width: left + inner,
             height: HEIGHT,
             center,
-            nodes: vec![(center - WIDTH / 2, 0, name.to_owned())],
+            nodes: vec![Node {
+                x: center - WIDTH / 2,
+                y: 0,
+                level: 0,
+                name: name.to_owned(),
+            }],
             wires: Vec::new(),
         };
         let first_bus = HEIGHT + GAP_Y / 2;
@@ -136,8 +150,12 @@ impl Layout {
 
     fn append(&mut self, part: Self, x: i32, y: i32) {
         let nodes = part.nodes.into_iter();
-        self.nodes
-            .extend(nodes.map(|(left, top, name)| (left + x, top + y, name)));
+        self.nodes.extend(nodes.map(|node| Node {
+            x: node.x + x,
+            y: node.y + y,
+            level: node.level + 1,
+            name: node.name,
+        }));
         let wires = part.wires.into_iter();
         self.wires.extend(wires.map(|wire| {
             wire.into_iter()
@@ -161,13 +179,13 @@ mod tests {
     }
 
     fn places(layout: &Layout) -> Vec<(i32, i32)> {
-        layout.nodes.iter().map(|node| (node.0, node.1)).collect()
+        layout.nodes.iter().map(|node| (node.x, node.y)).collect()
     }
 
     #[test]
     fn a_tree_of_one_node_has_no_wires() {
         let layout = binary(1, 80);
-        assert_eq!(layout.nodes, [(0, 0, "1".to_owned())]);
+        assert_eq!(places(&layout), [(0, 0)]);
         assert_eq!(layout.wires.len(), 0);
         assert_eq!((layout.width, layout.height), (WIDTH, HEIGHT));
     }
@@ -197,6 +215,15 @@ mod tests {
     }
 
     #[test]
+    fn the_level_does_not_depend_on_the_line() {
+        for max_width in [32, 80] {
+            let nodes = binary(3, max_width).nodes;
+            let levels: Vec<usize> = nodes.iter().map(|node| node.level).collect();
+            assert_eq!(levels, [0, 1, 2, 2, 1, 2, 2]);
+        }
+    }
+
+    #[test]
     fn many_children_fill_each_line_first() {
         let leaf = |name: &str| Tree {
             name: name.to_owned(),
@@ -206,7 +233,7 @@ mod tests {
             name: "root".to_owned(),
             children: ["a", "b", "c", "d", "e"].map(leaf).into(),
         };
-        let rows: Vec<i32> = Layout::new(&tree, 40).nodes.iter().map(|it| it.1).collect();
+        let rows: Vec<i32> = Layout::new(&tree, 40).nodes.iter().map(|it| it.y).collect();
         assert_eq!(rows, [0, 12, 12, 24, 24, 36]);
     }
 
@@ -216,10 +243,10 @@ mod tests {
             let layout = binary(6, max_width);
             assert!(layout.width <= max_width, "{} > {max_width}", layout.width);
             assert_eq!((layout.nodes.len(), layout.wires.len()), (63, 62));
-            for (index, &(x, y, _)) in layout.nodes.iter().enumerate() {
+            for (index, &(x, y)) in places(&layout).iter().enumerate() {
                 assert!(x >= 0 && x + WIDTH <= layout.width);
                 assert!(y >= 0 && y + HEIGHT <= layout.height);
-                for (other_x, other_y, _) in &layout.nodes[index + 1..] {
+                for (other_x, other_y) in &places(&layout)[index + 1..] {
                     assert!((x - other_x).abs() >= WIDTH || (y - other_y).abs() >= HEIGHT);
                 }
                 for pair in layout.wires.iter().flat_map(|wire| wire.windows(2)) {

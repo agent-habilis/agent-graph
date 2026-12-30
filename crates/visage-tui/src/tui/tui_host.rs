@@ -9,7 +9,7 @@ use crate::tui::arena::Arena;
 use crate::tui::node_id::NodeId;
 use crate::tui::tag::Tag;
 use crate::tui::tui_node::TuiNode;
-use crate::view::{BoxProps, Wire};
+use crate::view::{BoxProps, TextProps, Wire};
 
 #[derive(Clone, Debug)]
 pub struct TuiHost {
@@ -47,8 +47,9 @@ pub(crate) fn apply_box_props(node: &mut TuiNode, props: &BoxProps) {
     node.justify = props.justify;
     node.align = props.align;
     node.border = props.border;
-    node.fg = props.fg;
-    node.bg = props.bg;
+    node.border_fg = props.border_fg.packed();
+    node.fg = props.fg.packed();
+    node.bg = props.bg.packed();
     node.at = props.at;
     node.scroll = props.scroll;
 }
@@ -62,9 +63,9 @@ impl Host for TuiHost {
         id
     }
 
-    fn create_text(&mut self, value: &str) -> NodeId {
+    fn create_text(&mut self, props: &TextProps, value: &str) -> NodeId {
         let id = self.arena.create(Tag::Text);
-        self.arena.node_mut(id).text = Some(value.to_string());
+        self.set_text(id, props, value);
         id
     }
 
@@ -78,8 +79,12 @@ impl Host for TuiHost {
         self.arena.create(Tag::Hole)
     }
 
-    fn set_text(&mut self, node: NodeId, value: &str) {
-        self.arena.node_mut(node).text = Some(value.to_string());
+    fn set_text(&mut self, node: NodeId, props: &TextProps, value: &str) {
+        let node = self.arena.node_mut(node);
+        node.text = Some(value.to_string());
+        node.fg = props.fg.packed();
+        node.bg = props.bg.packed();
+        node.attrs = props.attrs.bits();
     }
 
     fn set_wires(&mut self, node: NodeId, wires: &Rc<[Wire]>) {
