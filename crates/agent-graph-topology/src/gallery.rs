@@ -15,7 +15,7 @@ use visage_tui::{
 use crate::mascot::{Role, VARIATIONS};
 
 /// The columns and rows of a mascot with its name, and the gap around it.
-const CARD: Size = (12, 8);
+const CARD: Size = (13, 8);
 const GAP: u16 = 2;
 
 /// Shows the mascots until the user quits.

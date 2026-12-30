@@ -4,7 +4,7 @@
 use visage_tui::{Color, Pixels};
 
 /// In pixels: the logo without its margin.
-const WIDTH: u16 = 12;
+const WIDTH: u16 = 13;
 const HEIGHT: u16 = 12;
 
 /// The figure of the logo, pixel for pixel. `o` is the color of the body.
@@ -12,9 +12,10 @@ const FIGURE: &[&str] = &[
     "...oo..", "..oooo.", "ooooooo", "...oo.o", "...oo..", "..o..o.", "..o..o.",
 ];
 
-/// The top-left pixels of the parts. The figure reaches for the prop at its left.
-const FIGURE_AT: (i32, i32) = (5, 5);
-const HAT_AT: (i32, i32) = (5, 0);
+/// The top-left pixels of the parts. The figure reaches for the prop at its
+/// left, with one free column between them, as in the logo.
+const FIGURE_AT: (i32, i32) = (6, 5);
+const HAT_AT: (i32, i32) = (6, 0);
 const PROP_AT: (i32, i32) = (0, 0);
 
 /// The looks to choose from, for each role.
@@ -101,8 +102,8 @@ impl Role {
                 Look {
                     hat: &[],
                     prop: &[
-                        "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.",
-                        "WWWW.", "WWWW.", "WWWW.", "WWWW.",
+                        ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW",
+                        ".WWWW", ".WWWW", ".WWWW", ".WWWW",
                     ],
                 },
                 Look {
@@ -154,7 +155,7 @@ impl Role {
                         ".......", ".......", ".......", "..G..G.", "..GooG.", "..GooG.",
                     ],
                     prop: &[
-                        ".....", ".....", ".....", ".....", "YYWYY", "YYWYY", ".YYY.", "..YYY",
+                        ".....", ".....", ".....", ".....", "YYWYY", "YYWYY", ".YYY.", "..Y..",
                         "..Y..", "..Y..", ".yyy.", ".yyy.",
                     ],
                 },
@@ -163,14 +164,14 @@ impl Role {
                 Look {
                     hat: &[".......", ".......", "...YY..", "..YYYY.", ".yyyyyy"],
                     prop: &[
-                        ".....", ".....", ".....", ".....", ".wwww", ".wwww", "..yy.", "..yyy",
+                        ".....", ".....", ".....", ".....", ".wwww", ".wwww", "..yy.", "..yy.",
                         "..yy.", "..yy.",
                     ],
                 },
                 Look {
                     hat: &[".......", ".......", ".......", "..RRRR.", "RRRRRR."],
                     prop: &[
-                        ".....", ".....", ".....", ".....", ".....", ".....", ".www.", ".w.ww",
+                        ".....", ".....", ".....", ".....", ".....", ".....", ".www.", ".w.w.",
                         "rrrrr", "rrYrr", "rrrrr", "rrrrr",
                     ],
                 },
@@ -204,7 +205,7 @@ impl Role {
                         ".......", ".......", ".......", "...bb..", "..bbbb.", "..boob.", "..b..b.",
                     ],
                     prop: &[
-                        ".....", ".CCC.", ".CWC.", ".CCC.", "..y..", "..y..", "..y..", "..yyy",
+                        ".....", ".CCC.", ".CWC.", ".CCC.", "..y..", "..y..", "..y..", "..y..",
                         "..y..", "..y..", "..y..", "..y..",
                     ],
                 },
@@ -218,7 +219,7 @@ impl Role {
                 Look {
                     hat: &[".......", ".......", "...WW..", "..WYYW.", "..WWWW."],
                     prop: &[
-                        ".....", ".....", ".....", ".....", "..Y..", "YYYYY", "Y.Y.Y", "wwyww",
+                        ".....", ".....", ".....", ".....", "..Y..", "YYYYY", "Y.Y.Y", "w.y.w",
                         "..y..", "..y..", "..y..", ".yyy.",
                     ],
                 },
@@ -263,7 +264,7 @@ impl Role {
                 Look {
                     hat: &[".......", ".......", "...WW..", "..WWWW.", ".WWWWWW"],
                     prop: &[
-                        ".....", ".....", ".....", "..y..", ".yyy.", ".w.w.", ".w.w.", ".w.ww",
+                        ".....", ".....", ".....", "..y..", ".yyy.", ".w.w.", ".w.w.", ".w.w.",
                         "w...w", "w...w", "w...w",
                     ],
                 },
@@ -287,7 +288,7 @@ impl Role {
                         ".......", ".......", ".......", "...WW..", "..WWWW.", "..W..W.", "..W..W.",
                     ],
                     prop: &[
-                        ".....", ".....", "..KK.", "..rr.", "..rr.", "..rr.", "..rr.", "..rrr",
+                        ".....", ".....", "..KK.", "..rr.", "..rr.", "..rr.", "..rr.", "..rr.",
                         "..rr.", "..ww.", "...w.", "RRRR.",
                     ],
                 },
@@ -363,14 +364,14 @@ impl Role {
                 Look {
                     hat: &[".......", ".......", ".......", "...oo..", "..rrrrr"],
                     prop: &[
-                        "..W..", "..W..", "..W..", "..W..", "..W..", "..W..", ".yyy.", "..rrr",
+                        "..W..", "..W..", "..W..", "..W..", "..W..", "..W..", ".yyy.", "..r..",
                         "..r..",
                     ],
                 },
                 Look {
                     hat: &[".......", ".......", "..yyyy.", "..wwww.", ".yyyyyy"],
                     prop: &[
-                        ".....", ".....", ".....", ".YYY.", ".Y.Y.", ".YYY.", "..Y..", "..YYY",
+                        ".....", ".....", ".....", ".YYY.", ".Y.Y.", ".YYY.", "..Y..", "..Y..",
                         "..Y..", ".YY..", "..Y..", ".YY..",
                     ],
                 },
@@ -393,7 +394,7 @@ impl Role {
                 Look {
                     hat: &[".......", ".......", ".......", "...rr..", "..rrrr."],
                     prop: &[
-                        ".....", ".....", "..MM.", "..ww.", "..yy.", "..yy.", "..yy.", "..yyy",
+                        ".....", ".....", "..MM.", "..ww.", "..yy.", "..yy.", "..yy.", "..yy.",
                         "..yy.", "..WW.", "..K..",
                     ],
                 },
@@ -411,7 +412,7 @@ impl Role {
                         ".......", ".......", ".......", "..wwww.", "..woow.", "..roor.",
                     ],
                     prop: &[
-                        ".....", ".....", ".....", ".w.w.", ".w.w.", ".www.", "..w..", "..www",
+                        ".....", ".....", ".....", ".w.w.", ".w.w.", ".www.", "..w..", "..w..",
                         "..w..", "..w..", ".www.",
                     ],
                 },
@@ -432,7 +433,7 @@ impl Role {
                 Look {
                     hat: &[".......", ".......", "...R...", "...w...", "..wwww."],
                     prop: &[
-                        ".....", ".....", ".....", "w...r", "ww.w.", "wwww.", ".www.", "..www",
+                        ".....", ".....", ".....", "w...r", "ww.w.", "wwww.", ".www.", "..w..",
                         "..K..", "..K..", ".KKK.", "KKKKK",
                     ],
                 },
@@ -520,12 +521,14 @@ mod tests {
     }
 
     #[test]
-    fn each_mascot_has_its_own_shape_and_a_hand_that_nothing_covers() {
+    fn each_mascot_has_its_own_shape_and_does_not_touch_its_prop() {
         let mut shapes = Vec::new();
         for role in Role::ALL {
             for (index, pixels) in role.portraits().iter().enumerate() {
-                let hand = (FIGURE_AT.0, FIGURE_AT.1 + 2);
-                assert_eq!(pixels.get(hand.0, hand.1), role.body(), "{role:?}");
+                let between = FIGURE_AT.0 - 1;
+                for y in 0..i32::from(HEIGHT) {
+                    assert_eq!(pixels.get(between, y), Color::Inherit, "{role:?} {index}");
+                }
                 // Without colors: a theme can make two of them look the same.
                 let cells =
                     (0..i32::from(HEIGHT)).flat_map(|y| (0..i32::from(WIDTH)).map(move |x| (x, y)));
