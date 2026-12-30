@@ -34,9 +34,18 @@ impl Gaps {
 /// goes down to each line, and a free column.
 const TRUNK: i32 = 2;
 
+/// The cells of a [`Machine`] around its nodes: the border and a free column at each
+/// side, the border and the end of the line to the node at the top, and the border
+/// at the bottom.
+const MARGIN_X: i32 = 2;
+const MARGIN_TOP: i32 = 2;
+const MARGIN_BOTTOM: i32 = 1;
+
 #[derive(Debug)]
 pub(crate) struct Tree {
     pub(crate) agent: Agent,
+    /// This node and all nodes below it are on the machine with this name.
+    pub(crate) machine: Option<String>,
     pub(crate) children: Vec<Tree>,
 }
 
@@ -45,6 +54,7 @@ impl Tree {
     pub(crate) fn binary(levels: u32, agent: &mut impl FnMut() -> Agent) -> Self {
         Self {
             agent: agent(),
+            machine: None,
             children: if levels > 1 {
                 vec![
                     Self::binary(levels - 1, agent),
@@ -56,11 +66,23 @@ impl Tree {
         }
     }
 
+    /// The node at the end of a path: the index of a child for each level.
+    pub(crate) fn at(&mut self, path: &[usize]) -> Option<&mut Self> {
+        path.iter()
+            .try_fold(self, |tree, index| tree.children.get_mut(*index))
+    }
+
     /// The columns that the tree takes with all siblings side by side.
     fn natural_width(&self, gaps: Gaps) -> i32 {
         let children = self.children.iter();
-        gaps.row_width(children.map(|child| child.natural_width(gaps)))
-            .max(WIDTH)
+        let width = gaps
+            .row_width(children.map(|child| child.natural_width(gaps)))
+            .max(WIDTH);
+        width + 2 * self.margin()
+    }
+
+    fn margin(&self) -> i32 {
+        if self.machine.is_some() { MARGIN_X } else { 0 }
     }
 }
 
@@ -84,6 +106,16 @@ pub(crate) struct Edge {
     pub(crate) points: Vec<(i32, i32)>,
 }
 
+/// The box around the nodes that are on one machine, with its top-left cell.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Machine {
+    pub(crate) x: i32,
+    pub(crate) y: i32,
+    pub(crate) width: i32,
+    pub(crate) height: i32,
+    pub(crate) name: String,
+}
+
 /// A tree, or a part of one, with its top-left cell at `(0, 0)`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layout {
@@ -94,6 +126,7 @@ pub(crate) struct Layout {
     /// A parent is before its children, so the root is the first. The order does not depend on the width.
     pub(crate) nodes: Vec<Node>,
     pub(crate) edges: Vec<Edge>,
+    pub(crate) machines: Vec<Machine>,
 }
 
 impl Layout {
@@ -101,7 +134,10 @@ impl Layout {
     /// than one line under their parent if not. A node gets
     /// narrower when it has no room for its full width.
     pub(crate) fn new(tree: &Tree, max_width: i32, gaps: Gaps) -> Self {
-        let child_width = if tree.children.is_empty() || tree.natural_width(gaps) <= max_width {
+        let max_width = max_width - 2 * tree.margin();
+        let child_width = if tree.children.is_empty()
+            || tree.natural_width(gaps) - 2 * tree.margin() <= max_width
+        {
             max_width
         } else {
             max_width - TRUNK
@@ -120,12 +156,27 @@ impl Layout {
                 _ => lines.push(vec![child]),
             }
         }
-        Self::join(
-            &tree.agent,
-            child_width.clamp(MIN_WIDTH, WIDTH),
-            lines,
-            gaps,
-        )
+        let node_width = child_width.clamp(MIN_WIDTH, WIDTH);
+        let joined = Self::join(&tree.agent, node_width, lines, gaps);
+        match &tree.machine {
+            Some(name) => joined.on_machine(name),
+            None => joined,
+        }
+    }
+
+    fn on_machine(self, name: &str) -> Self {
+        let mut boxed = self.moved(MARGIN_X, MARGIN_TOP);
+        boxed.width += 2 * MARGIN_X;
+        boxed.height += MARGIN_TOP + MARGIN_BOTTOM;
+        boxed.center += MARGIN_X;
+        boxed.machines.push(Machine {
+            x: 0,
+            y: 0,
+            width: boxed.width,
+            height: boxed.height,
+            name: name.to_owned(),
+        });
+        boxed
     }
 
     /// A node over the lines of its children.
@@ -157,6 +208,7 @@ impl Layout {
                 agent: agent.clone(),
             }],
             edges: Vec::new(),
+            machines: Vec::new(),
         };
         let first_bus = HEIGHT + gaps.y / 2;
         for (index, line) in lines.into_iter().enumerate() {
@@ -169,7 +221,10 @@ impl Layout {
                 if index > 0 {
                     points.extend([(0, first_bus), (0, bus)]);
                 }
-                points.extend([(x + child.center, bus), (x + child.center, top - 1)]);
+                points.extend([
+                    (x + child.center, bus),
+                    (x + child.center, top + child.nodes[0].y - 1),
+                ]);
                 joined.edges.push(Edge { level: 1, points });
                 joined.height = joined.height.max(top + child.height);
                 let width = child.width;
@@ -181,31 +236,39 @@ impl Layout {
     }
 
     fn append(&mut self, part: Self, x: i32, y: i32) {
-        let nodes = part.nodes.into_iter();
-        self.nodes.extend(nodes.map(|node| Node {
-            x: node.x + x,
-            y: node.y + y,
-            width: node.width,
+        let part = part.moved(x, y);
+        self.nodes.extend(part.nodes.into_iter().map(|node| Node {
             level: node.level + 1,
-            agent: node.agent,
+            ..node
         }));
-        let edges = part.edges.into_iter();
-        self.edges.extend(edges.map(|edge| {
-            Edge {
-                level: edge.level + 1,
-                points: edge
-                    .points
-                    .into_iter()
-                    .map(|(column, row)| (column + x, row + y))
-                    .collect(),
-            }
+        self.edges.extend(part.edges.into_iter().map(|edge| Edge {
+            level: edge.level + 1,
+            ..edge
         }));
+        self.machines.extend(part.machines);
+    }
+
+    /// The same nodes, lines, and boxes at another place. The size does not change.
+    fn moved(mut self, x: i32, y: i32) -> Self {
+        for node in &mut self.nodes {
+            node.x += x;
+            node.y += y;
+        }
+        for point in self.edges.iter_mut().flat_map(|edge| &mut edge.points) {
+            point.0 += x;
+            point.1 += y;
+        }
+        for machine in &mut self.machines {
+            machine.x += x;
+            machine.y += y;
+        }
+        self
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Gaps, HEIGHT, Layout, MIN_WIDTH, Tree, WIDTH};
+    use super::{Gaps, HEIGHT, Layout, MIN_WIDTH, Machine, Tree, WIDTH};
     use crate::role::{Agent, Role};
 
     fn worker(name: &str) -> Agent {
@@ -278,10 +341,12 @@ mod tests {
     fn many_children_fill_each_line_first() {
         let leaf = |name: &str| Tree {
             agent: worker(name),
+            machine: None,
             children: Vec::new(),
         };
         let tree = Tree {
             agent: worker("root"),
+            machine: None,
             children: ["a", "b", "c", "d", "e"].map(leaf).into(),
         };
         let rows: Vec<i32> = Layout::new(&tree, 40, Gaps::WIDE)
@@ -331,6 +396,89 @@ mod tests {
                     assert!(apart, "width {max_width}: {pair:?} covers ({x}, {y})");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn a_machine_is_a_box_around_a_node_and_all_nodes_below_it() {
+        let mut count = 0;
+        let mut tree = Tree::binary(3, &mut || {
+            count += 1;
+            worker(&count.to_string())
+        });
+        tree.at(&[1]).expect("a child").machine = Some("laptop".to_owned());
+        assert!(tree.at(&[1, 0, 0]).is_none(), "it is below the last level");
+        let layout = Layout::new(&tree, 80, Gaps::WIDE);
+        let [
+            Machine {
+                x,
+                y,
+                width,
+                height,
+                ..
+            },
+        ] = layout.machines[..]
+        else {
+            panic!("one machine: {:?}", layout.machines);
+        };
+        assert_eq!((x, y, width, height), (36, 9, 37, 16));
+        let inside: Vec<&str> = layout
+            .nodes
+            .iter()
+            .filter(|node| {
+                node.x > x
+                    && node.x + node.width < x + width
+                    && node.y > y
+                    && node.y + HEIGHT < y + height
+            })
+            .map(|node| node.agent.name.as_str())
+            .collect();
+        assert_eq!(inside, ["5", "6", "7"]);
+        // The line goes through the border, to the node.
+        let node = &layout.nodes[4];
+        assert!(
+            layout
+                .edges
+                .iter()
+                .any(|edge| { edge.points.last() == Some(&(node.x + WIDTH / 2, node.y - 1)) })
+        );
+    }
+
+    #[test]
+    fn at_each_width_machines_fit_and_hold_only_their_own_nodes() {
+        let mut count = 0;
+        let mut tree = Tree::binary(6, &mut || {
+            count += 1;
+            worker(&count.to_string())
+        });
+        let paths: [&[usize]; 3] = [&[0, 0, 0], &[0, 1, 1, 1], &[1, 0]];
+        for path in paths {
+            tree.at(path).expect("a node").machine = Some("laptop".to_owned());
+        }
+        for (max_width, gaps) in (19..620).flat_map(|it| [(it, Gaps::WIDE), (it, Gaps::TIGHT)]) {
+            let layout = Layout::new(&tree, max_width, gaps);
+            assert!(layout.width <= max_width, "{} > {max_width}", layout.width);
+            let mut held = Vec::new();
+            for machine in &layout.machines {
+                let (left, top) = (machine.x, machine.y);
+                let (right, bottom) = (left + machine.width, top + machine.height);
+                assert!(left >= 0 && right <= layout.width && bottom <= layout.height);
+                let mut inside = 0;
+                for node in &layout.nodes {
+                    let (node_right, node_bottom) = (node.x + node.width, node.y + HEIGHT);
+                    if node.x > left && node_right < right && node.y > top && node_bottom < bottom {
+                        inside += 1;
+                    } else {
+                        let apart = node_right <= left
+                            || node.x >= right
+                            || node_bottom <= top
+                            || node.y >= bottom;
+                        assert!(apart, "width {max_width}: a border covers a node");
+                    }
+                }
+                held.push(inside);
+            }
+            assert_eq!(held, [7, 3, 15], "width {max_width}");
         }
     }
 }

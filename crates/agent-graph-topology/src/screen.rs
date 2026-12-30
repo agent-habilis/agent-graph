@@ -15,7 +15,7 @@ use visage_tui::{
 
 use crate::names::Names;
 use crate::role::{Agent, Role};
-use crate::tree::{Edge, Gaps, Layout, NODE_HEIGHT, Node, Tree};
+use crate::tree::{Edge, Gaps, Layout, Machine, NODE_HEIGHT, Node, Tree};
 
 /// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
@@ -24,6 +24,13 @@ const TITLE: &str = " agent-graph topology";
 const GRAPH: &str = "code-review";
 const GOSSIP: &str = "misty-harbor";
 const OPEN_NODES: usize = 1;
+/// The path to the top node of each machine, and its name.
+const MACHINES: [(&[usize], &str); 4] = [
+    (&[0, 0, 0], "laptop"),
+    (&[0, 1, 0, 1], "build-server"),
+    (&[1, 0], "gpu-box"),
+    (&[1, 1, 1], "cloud-vm"),
+];
 /// The first one that fits in the window is shown.
 const HELP: [&str; 3] = [
     " q: quit   Home: root   scroll: drag, wheel, j/k, PgUp/PgDn",
@@ -50,10 +57,15 @@ pub fn show() -> io::Result<()> {
         let others: Vec<Role> = others.collect();
         fastrand::choice(others).unwrap_or(Role::Default)
     }));
-    let tree = Tree::binary(LEVELS, &mut || Agent {
+    let mut tree = Tree::binary(LEVELS, &mut || Agent {
         name: names.next(),
         role: roles.next().unwrap_or(Role::Default),
     });
+    for (path, name) in MACHINES {
+        if let Some(node) = tree.at(path) {
+            node.machine = Some(name.to_owned());
+        }
+    }
     // The first layout is for a wide terminal: `screen` makes the real one.
     let camera = Camera::new(tree, (i32::MAX, 0));
     let shown = camera.clone();
@@ -292,6 +304,7 @@ fn canvas(layout: Signal<Rc<Layout>>) -> ComponentBox {
                     ..DivProps::default()
                 };
                 let mut children = vec![View::wires(layout.edges.iter().map(wire).collect())];
+                children.extend(layout.machines.iter().map(machine_box));
                 children.extend(layout.nodes.iter().map(square));
                 yield Step::View(View::div(props, children));
             }
@@ -370,6 +383,21 @@ fn wire(edge: &Edge) -> Wire {
         animation: Some(FLOWS[(edge.level - 1) % FLOWS.len()]),
         ..Wire::default()
     }
+}
+
+/// Has no fill, so the lines under it are visible.
+fn machine_box(machine: &Machine) -> View {
+    let props = DivProps {
+        position: Position::At(machine.x, machine.y),
+        width: u16::try_from(machine.width).ok(),
+        height: u16::try_from(machine.height).ok(),
+        border: Border::Round,
+        border_fg: Color::BrightBlack,
+        title: Some(machine.name.clone()),
+        fg: Color::BrightWhite,
+        ..DivProps::default()
+    };
+    View::div(props, Vec::new())
 }
 
 fn square(node: &Node) -> View {
