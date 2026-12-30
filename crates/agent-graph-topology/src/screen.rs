@@ -8,10 +8,9 @@ use std::rc::Rc;
 use visage_tui::terminal::{
     self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
 };
-use visage_tui::view::{self, Align, Border, Justify, Padding};
 use visage_tui::{
-    Animation, Attrs, Color, ComponentBox, DivProps, Position, Side, Signal, Step, TextProps, View,
-    Wire,
+    AlignItems, Animation, Attrs, Border, Color, ComponentBox, DivProps, FlexDirection,
+    JustifyContent, Padding, Position, Side, Signal, Step, TextProps, View, Wire,
 };
 
 use crate::names::Names;
@@ -163,7 +162,7 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
         static move || {
             loop {
                 let page = DivProps {
-                    flex: 1,
+                    flex_grow: 1,
                     padding: Padding {
                         top: BAR_HEIGHT,
                         bottom: BAR_HEIGHT,
@@ -172,7 +171,7 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
                     ..DivProps::default()
                 };
                 let window = DivProps {
-                    flex: 1,
+                    flex_grow: 1,
                     scroll: camera.offset(size.get()),
                     ..DivProps::default()
                 };
@@ -196,8 +195,8 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
 fn bar(side: Side, left: View, right: View) -> View {
     let props = DivProps {
         position: Position::Fixed(side),
-        layout: view::Layout::Row,
-        justify: Justify::Between,
+        flex_direction: FlexDirection::Row,
+        justify_content: JustifyContent::SpaceBetween,
         height: Some(BAR_HEIGHT),
         fg: Color::Black,
         bg: Color::White,
@@ -350,8 +349,8 @@ fn square(node: &Node) -> View {
         border: Border::Single,
         border_fg: look.border,
         bg: look.fill,
-        align: Align::Center,
-        justify: Justify::Center,
+        align_items: AlignItems::Center,
+        justify_content: JustifyContent::Center,
         ..DivProps::default()
     };
     let text = TextProps {

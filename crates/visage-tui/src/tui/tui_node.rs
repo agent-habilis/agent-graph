@@ -6,7 +6,9 @@ use crate::tui::tag::Tag;
 use crate::tui::text_align::TextAlign;
 use crate::tui::truncate::Truncate;
 use crate::tui::wrap::Wrap;
-use crate::view::{Align, Border, Justify, Layout, Padding, Position, Wire};
+use crate::view::{
+    AlignItems, Border, FlexDirection, FlexWrap, JustifyContent, Padding, Position, Wire,
+};
 
 #[derive(Debug, Clone)]
 pub struct TuiNode {
@@ -21,15 +23,18 @@ pub struct TuiNode {
     pub child_count: u32,
 
     // Box model.
-    pub layout: Layout,
+    pub flex_direction: FlexDirection,
+    pub flex_wrap: FlexWrap,
     /// Absolute cells, or -1 for "auto".
     pub width: i32,
     pub height: i32,
-    pub flex: u16,
+    pub flex_grow: u16,
+    pub flex_shrink: u16,
+    pub align_self: Option<AlignItems>,
     pub padding: Padding,
     pub gap: u16,
-    pub justify: Justify,
-    pub align: Align,
+    pub justify_content: JustifyContent,
+    pub align_items: AlignItems,
     pub border: Border,
     pub border_fg: i32,
     pub title: Option<String>,
@@ -83,14 +88,17 @@ impl TuiNode {
             first_child: None,
             last_child: None,
             child_count: 0,
-            layout: Layout::Column,
+            flex_direction: FlexDirection::Column,
+            flex_wrap: FlexWrap::NoWrap,
             width: -1,
             height: -1,
-            flex: 0,
+            flex_grow: 0,
+            flex_shrink: 0,
+            align_self: None,
             padding: Padding::default(),
             gap: 0,
-            justify: Justify::Start,
-            align: Align::Stretch,
+            justify_content: JustifyContent::FlexStart,
+            align_items: AlignItems::Stretch,
             border: Border::None,
             border_fg: DEFAULT_COLOR,
             title: None,

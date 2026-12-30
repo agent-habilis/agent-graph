@@ -125,7 +125,8 @@ mod tests {
     use crate::tui::screen_buffer::ScreenBuffer;
     use crate::tui::tui_host::TuiHost;
     use crate::view::{
-        Align, Animation, Border, DivProps, Layout, Position, Side, TextProps, View, Wire,
+        AlignItems, Animation, Border, DivProps, FlexDirection, Position, Side, TextProps, View,
+        Wire,
     };
     fn counter(count: Signal<i32>) -> ComponentBox {
         Box::pin(
@@ -267,7 +268,7 @@ mod tests {
         let view = || {
             View::div(
                 DivProps {
-                    flex: 1,
+                    flex_grow: 1,
                     ..DivProps::default()
                 },
                 vec![
@@ -305,7 +306,7 @@ mod tests {
             #[coroutine]
             static move || {
                 let props = DivProps {
-                    flex: 1,
+                    flex_grow: 1,
                     ..DivProps::default()
                 };
                 yield Step::View(View::div(props, vec![View::wires(view_wires)]));
@@ -476,7 +477,7 @@ mod tests {
             };
             View::div(
                 DivProps {
-                    align: Align::Start,
+                    align_items: AlignItems::FlexStart,
                     ..DivProps::default()
                 },
                 vec![View::div(window, vec![content])],
@@ -513,7 +514,7 @@ mod tests {
                         square,
                         vec![View::div(
                             DivProps {
-                                layout: Layout::Row,
+                                flex_direction: FlexDirection::Row,
                                 ..DivProps::default()
                             },
                             vec![View::styled_text(text, "ab"), View::text("cd")],

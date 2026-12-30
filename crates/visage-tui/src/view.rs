@@ -6,30 +6,46 @@ use std::rc::Rc;
 
 use crate::component::ComponentBox;
 use crate::style::{Attrs, Color};
-/// How a div puts its children.
+/// The main axis of a div: the direction in which its children go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Layout {
-    /// Children go below each other.
+pub enum FlexDirection {
+    Row,
+    /// The default here, as a block in CSS.
     #[default]
     Column,
-    /// Children go side by side.
-    Row,
 }
 
+/// What to do with children that do not fit on the main axis.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Justify {
+pub enum FlexWrap {
     #[default]
-    Start,
-    Center,
-    End,
-    Between,
+    NoWrap,
+    /// They continue on more lines.
+    Wrap,
 }
 
+/// Where the free space of the main axis goes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Align {
-    Start,
+pub enum JustifyContent {
+    #[default]
+    FlexStart,
     Center,
-    End,
+    FlexEnd,
+    /// Between the children, and none at the ends.
+    SpaceBetween,
+    /// The same at both sides of each child: half as much at the ends.
+    SpaceAround,
+    /// The same between the children and at the ends.
+    SpaceEvenly,
+}
+
+/// Where a child goes on the cross axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum AlignItems {
+    FlexStart,
+    Center,
+    FlexEnd,
+    /// Fills the cross axis, if the child has no size of its own there.
     #[default]
     Stretch,
 }
@@ -68,7 +84,7 @@ impl Padding {
 /// Where a div goes.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Position {
-    /// After the sibling before it, as the `layout` of the parent says.
+    /// After the sibling before it, on the main axis of the parent.
     #[default]
     Flow,
     /// Out of the flow, at this `(x, y)` from the top-left cell of the parent's
@@ -87,19 +103,27 @@ pub enum Side {
     Bottom,
 }
 
-/// The props of a div: a box that holds any views, also components. `width` and
+/// The props of a div: a flexbox that holds any views, also components. `width` and
 /// `height` are in cells, and `None` takes the size of the content.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DivProps {
-    pub layout: Layout,
     pub width: Option<u16>,
     pub height: Option<u16>,
-    /// 0 = does not grow/shrink to fill leftover space.
-    pub flex: u16,
     pub padding: Padding,
+    pub flex_direction: FlexDirection,
+    pub flex_wrap: FlexWrap,
+    pub justify_content: JustifyContent,
+    pub align_items: AlignItems,
+    /// The free cells between two children, and between two lines of them.
     pub gap: u16,
-    pub justify: Justify,
-    pub align: Align,
+    /// The part of the free space of the parent that this div takes, in proportion
+    /// to its siblings. 0 takes none.
+    pub flex_grow: u16,
+    /// As `flex_grow`, for the space that is missing, and also in proportion to the
+    /// size. The default is 0, not 1 as in CSS: a row of text that shrinks is gone.
+    pub flex_shrink: u16,
+    /// Goes before the `align_items` of the parent.
+    pub align_self: Option<AlignItems>,
     pub border: Border,
     /// The color of the border. [`Color::Inherit`] takes `fg`.
     pub border_fg: Color,

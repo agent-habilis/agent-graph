@@ -38,14 +38,17 @@ impl Default for TuiHost {
 }
 
 pub(crate) fn apply_div_props(node: &mut TuiNode, props: &DivProps) {
-    node.layout = props.layout;
+    node.flex_direction = props.flex_direction;
+    node.flex_wrap = props.flex_wrap;
     node.width = props.width.map_or(-1, i32::from);
     node.height = props.height.map_or(-1, i32::from);
-    node.flex = props.flex;
+    node.flex_grow = props.flex_grow;
+    node.flex_shrink = props.flex_shrink;
+    node.align_self = props.align_self;
     node.padding = props.padding;
     node.gap = props.gap;
-    node.justify = props.justify;
-    node.align = props.align;
+    node.justify_content = props.justify_content;
+    node.align_items = props.align_items;
     node.border = props.border;
     node.border_fg = props.border_fg.packed();
     node.fg = props.fg.packed();
