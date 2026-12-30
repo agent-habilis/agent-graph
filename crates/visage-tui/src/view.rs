@@ -125,6 +125,9 @@ pub struct DivProps {
     /// Goes before the `align_items` of the parent.
     pub align_self: Option<AlignItems>,
     pub border: Border,
+    /// Shown on the top border, near the left corner, in the color of the content.
+    /// `…` is at its end if the border is too short for it.
+    pub title: Option<String>,
     /// The color of the border. [`Color::Inherit`] takes `fg`.
     pub border_fg: Color,
     /// The color of the content: text, lines, and the boxes in it.

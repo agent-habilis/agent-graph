@@ -418,6 +418,23 @@ mod tests {
         assert!(!frames(&[still, outside], (5, 2), &[0])[0].animated);
     }
 
+    #[test]
+    fn a_title_is_on_the_top_border_and_gets_cut_if_it_is_too_long() {
+        let view = || {
+            let props = DivProps {
+                border: Border::Round,
+                title: Some("laptop".to_owned()),
+                ..DivProps::default()
+            };
+            View::div(props, vec![View::text("hi")])
+        };
+        assert_eq!(
+            screen(view, 14, 3),
+            ["╭─ laptop ───╮", "│hi          │", "╰────────────╯"]
+        );
+        assert_eq!(screen(view, 10, 3)[0], "╭─ lap… ─╮");
+    }
+
     fn bar(side: Side) -> ComponentBox {
         Box::pin(
             #[coroutine]

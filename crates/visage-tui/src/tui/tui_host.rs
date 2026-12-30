@@ -50,6 +50,7 @@ pub(crate) fn apply_div_props(node: &mut TuiNode, props: &DivProps) {
     node.justify_content = props.justify_content;
     node.align_items = props.align_items;
     node.border = props.border;
+    node.title.clone_from(&props.title);
     node.border_fg = props.border_fg.packed();
     node.fg = props.fg.packed();
     node.bg = props.bg.packed();
