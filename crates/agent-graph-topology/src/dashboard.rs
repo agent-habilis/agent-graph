@@ -7,27 +7,36 @@ use std::io;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
-use story::{Agent, LENGTH, State, Story, TASKS, TEAM};
+use story::{Agent, LENGTH, State, Story};
 use visage_tui::terminal::{
     self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind, Size,
 };
 use visage_tui::{
     AlignItems, Animation, Attrs, Border, Color, ComponentBox, DivProps, FlexDirection,
-    JustifyContent, Position, Side, Signal, Step, TextProps, View, Wire,
+    JustifyContent, Padding, Position, Side, Signal, Step, TextProps, View, Wire,
 };
 
 /// The time between two steps of the story.
 const STEP: Duration = Duration::from_millis(500);
-/// From this width on, the workers are side by side with the advisor at the left.
-const WIDE: i32 = 78;
-/// From this width on, the tasks are at the right.
-const VERY_WIDE: i32 = 130;
-const ADVISOR_WIDTH: i32 = 22;
-const WORKER_HEIGHT: i32 = 8;
-const LEADER_HEIGHT: i32 = 6;
-const PULL_REQUEST_HEIGHT: i32 = 5;
-/// The rows at the top that do not scroll.
-const TOP_ROWS: i32 = 2;
+/// With this many columns or more in the graph box, the workers are side by side.
+const WIDE: i32 = 74;
+/// From this height on, there is room for all entries of the tasks and the log.
+const HIGH: i32 = 36;
+/// Each agent has a card of the same size.
+const CARD_HEIGHT: i32 = 7;
+const MAX_CARD_WIDTH: i32 = 34;
+/// One free column between a border and what is in it.
+const SIDES: Padding = Padding {
+    top: 0,
+    right: 1,
+    bottom: 0,
+    left: 1,
+};
+/// The free columns between two cards.
+const CARD_GAP: i32 = 4;
+const PULL_REQUEST_HEIGHT: i32 = 6;
+/// The rows over the graph box: the header, and the state of all work.
+const TOP_ROWS: i32 = 3;
 
 /// Shows the mock until the user quits.
 ///
@@ -95,14 +104,28 @@ fn on_event(shown: &Shown, event: &Event, size: Size) -> ControlFlow<()> {
     ControlFlow::Continue(())
 }
 
+/// The rows of the map that do not fit in the graph box.
 fn hidden(size: Size) -> i32 {
-    (page(&Story::at(0), size.0).1 - (size.1 - TOP_ROWS - bottom_rows(size.1))).max(0)
+    let (width, height) = graph_window(size);
+    (map(&Story::at(0), width).1 - height).max(0)
 }
 
-/// The rows at the bottom that do not scroll: the log with its border, and the footer.
+/// The columns and rows in the graph box. It takes all rows that are free.
+fn graph_window((width, height): Size) -> Size {
+    (
+        width - 4,
+        (height - TOP_ROWS - bottom_rows(height) - 2).max(0),
+    )
+}
+
+/// How many entries the tasks and the log show.
+fn entries(height: i32) -> i32 {
+    if height >= HIGH { 5 } else { 2 }
+}
+
+/// The rows under the graph box: the tasks, the log, and the footer.
 fn bottom_rows(height: i32) -> i32 {
-    let events = if height >= 36 { 6 } else { 3 };
-    events + 3
+    2 * (entries(height) + 2) + 1
 }
 
 fn screen(shown: Shown, size: Signal<Size>) -> ComponentBox {
@@ -110,12 +133,21 @@ fn screen(shown: Shown, size: Signal<Size>) -> ComponentBox {
         #[coroutine]
         static move || {
             loop {
-                let (width, height) = size.get();
+                let size = size.get();
+                let (width, height) = size;
                 let story = Story::at(shown.step.get());
-                let (content, _) = page(&story, width);
-                let window = DivProps {
-                    scroll: (0, shown.top.get().min(hidden((width, height)))),
-                    ..place(0, TOP_ROWS, width, height - TOP_ROWS - bottom_rows(height))
+                let top = vec![header(&story, width), overall(&story, width - 2)];
+                let bottom = vec![
+                    tasks(&story, width, entries(height)),
+                    log(&story, entries(height)),
+                    footer(&story, width, shown.paused.get()),
+                ];
+                let fixed = |side, views| {
+                    let props = DivProps {
+                        position: Position::Fixed(side),
+                        ..DivProps::default()
+                    };
+                    View::div(props, views)
                 };
                 yield Step::View(View::div(
                     DivProps {
@@ -123,24 +155,9 @@ fn screen(shown: Shown, size: Signal<Size>) -> ComponentBox {
                         ..DivProps::default()
                     },
                     vec![
-                        View::div(window, content),
-                        View::div(
-                            DivProps {
-                                position: Position::Fixed(Side::Top),
-                                ..DivProps::default()
-                            },
-                            vec![header(&story, width), legend(width)],
-                        ),
-                        View::div(
-                            DivProps {
-                                position: Position::Fixed(Side::Bottom),
-                                ..DivProps::default()
-                            },
-                            vec![
-                                log(&story, bottom_rows(height) - 1),
-                                footer(&story, width, shown.paused.get()),
-                            ],
-                        ),
+                        graph(&story, size, shown.top.get()),
+                        fixed(Side::Top, top),
+                        fixed(Side::Bottom, bottom),
                     ],
                 ));
             }
@@ -148,29 +165,23 @@ fn screen(shown: Shown, size: Signal<Size>) -> ComponentBox {
     )
 }
 
-/// All that scrolls, and its rows.
-fn page(story: &Story, width: i32) -> (Vec<View>, i32) {
-    let inner = width - 2;
-    let mut views = vec![at(1, 0, inner, 3, overall(story, inner))];
-    let y = 3;
-    if inner >= VERY_WIDE {
-        let side = inner * 2 / 5;
-        let main = inner - side - 2;
-        let (map, map_height) = map(story, main);
-        views.push(at(1, y, main, map_height, map));
-        views.push(tasks(story, place(main + 3, y, side, TASKS_HEIGHT)));
-        return (views, y + map_height);
-    }
-    let (map, map_height) = map(story, inner);
-    // On a small window, the tasks are what one looks for first.
-    let (map_y, tasks_y) = if inner >= WIDE - 2 {
-        (y, y + map_height)
+/// The box with all nodes. A map that is lower than the box is in the middle of it.
+fn graph(story: &Story, size: Size, top: i32) -> View {
+    let (width, height) = graph_window(size);
+    let (views, rows) = map(story, width);
+    let y = if rows <= height {
+        (rows - height) / 2
     } else {
-        (y + TASKS_HEIGHT, y)
+        top.min(rows - height)
     };
-    views.push(at(1, map_y, inner, map_height, map));
-    views.push(tasks(story, place(1, tasks_y, inner, TASKS_HEIGHT)));
-    (views, y + map_height + TASKS_HEIGHT)
+    let window = DivProps {
+        width: u16::try_from(width).ok(),
+        height: u16::try_from(height).ok(),
+        scroll: (0, y),
+        ..DivProps::default()
+    };
+    let props = place(0, TOP_ROWS, size.0, height + 2);
+    panel("graph", props, vec![View::div(window, views)])
 }
 
 // The parts that a view is made of.
@@ -256,10 +267,19 @@ fn card(color: Color, title: Option<&str>, props: DivProps, rows: Vec<View>) -> 
         border: Border::Single,
         border_fg: color,
         title: title.map(str::to_owned),
+        padding: SIDES,
         align_items: AlignItems::Center,
         ..props
     };
     View::div(props, rows)
+}
+
+fn list(title: &str, entries: i32, rows: Vec<View>) -> View {
+    let props = DivProps {
+        height: u16::try_from(entries + 2).ok(),
+        ..DivProps::default()
+    };
+    panel(title, props, rows)
 }
 
 #[expect(
@@ -271,6 +291,7 @@ fn panel(title: &str, props: DivProps, rows: Vec<View>) -> View {
         border: Border::Round,
         border_fg: Color::BrightBlack,
         title: Some(title.to_owned()),
+        padding: SIDES,
         fg: Color::White,
         ..props
     };
@@ -313,21 +334,6 @@ fn header(story: &Story, width: i32) -> View {
     )
 }
 
-/// The color of each agent. The models are the first part to go in a small window.
-fn legend(width: i32) -> View {
-    let with_models = width >= 114;
-    let entries = TEAM.iter().map(|agent| {
-        let name = if with_models {
-            format!("{} · {}", agent.model, agent.role)
-        } else {
-            agent.role.to_owned()
-        };
-        row(1, vec![text(agent.color, "■"), dim(&name)])
-    });
-    let entries = row(if with_models { 2 } else { 1 }, entries.collect());
-    row(1, vec![text(Color::Inherit, ""), entries])
-}
-
 fn footer(story: &Story, width: i32, paused: bool) -> View {
     let props = DivProps {
         flex_direction: FlexDirection::Row,
@@ -347,7 +353,7 @@ fn footer(story: &Story, width: i32, paused: bool) -> View {
 }
 
 /// The state of all work: a bar, the numbers, and what waits for the user.
-fn overall(story: &Story, width: i32) -> Vec<View> {
+fn overall(story: &Story, width: i32) -> View {
     let percent = story.percent();
     let color = if percent == 100 {
         Color::BrightGreen
@@ -359,7 +365,7 @@ fn overall(story: &Story, width: i32) -> Vec<View> {
         bold(Color::BrightWhite, &format!("{percent}%")),
         dim(&story.time_left()),
     ];
-    if width >= WIDE - 2 {
+    if width >= WIDE {
         numbers.push(dim(&format!("{}k tokens", story.tokens())));
     }
     numbers.push(dim(&story.cost()));
@@ -375,12 +381,16 @@ fn overall(story: &Story, width: i32) -> Vec<View> {
         },
     );
     // In a row, so that the color of the alert ends with its text.
-    vec![row(2, numbers), row(0, vec![alert])]
+    let props = DivProps {
+        padding: SIDES,
+        ..DivProps::default()
+    };
+    View::div(props, vec![row(2, numbers), row(0, vec![alert])])
 }
 
 /// The team, and how the work goes through it. Returns the views and the rows.
 fn map(story: &Story, width: i32) -> (Vec<View>, i32) {
-    if width >= WIDE - 2 {
+    if width >= WIDE {
         wide_map(story, width)
     } else {
         narrow_map(story, width)
@@ -398,92 +408,89 @@ fn edge(points: Vec<(i32, i32)>, color: Color, end: char, flows: bool) -> Wire {
     }
 }
 
+/// The advisor and the leader over the three workers, and the pull request below them.
 fn wide_map(story: &Story, width: i32) -> (Vec<View>, i32) {
-    let left = ADVISOR_WIDTH + 4;
-    let main = width - left;
-    let center = left + main / 2;
-    let workers_y = LEADER_HEIGHT + 4;
-    let pull_y = workers_y + WORKER_HEIGHT + 3;
-    let height = pull_y + PULL_REQUEST_HEIGHT;
-    let leader_width = 38;
-    let leader_x = center - leader_width / 2;
-    let worker_width = (main - 2) / 3;
+    let card_width = ((width - 2 * CARD_GAP) / 3).min(MAX_CARD_WIDTH);
+    let left = (width - 3 * card_width - 2 * CARD_GAP) / 2;
+    let column = |index: i32| left + index * (card_width + CARD_GAP);
+    let middle = column(1);
+    let center = middle + card_width / 2;
+    let bus = CARD_HEIGHT + 2;
+    let workers_y = bus + 2;
+    let out = workers_y + CARD_HEIGHT;
+    let pull_y = out + 3;
 
     let mut wires = Vec::new();
     let mut cards = Vec::new();
-    for (x, agent) in (0..3)
-        .map(|index| left + index * (worker_width + 1))
-        .zip(story::workers())
-    {
-        let middle = x + worker_width / 2;
-        let bus = LEADER_HEIGHT + 2;
+    for (index, agent) in (0..3).zip(story::workers()) {
+        let x = column(index);
+        let to = x + card_width / 2;
         let down = vec![
-            (center, LEADER_HEIGHT),
+            (center, CARD_HEIGHT),
             (center, bus),
-            (middle, bus),
-            (middle, bus + 1),
+            (to, bus),
+            (to, bus + 1),
         ];
         wires.push(edge(down, agent.color, '▼', story.is_working(agent)));
-        let out = workers_y + WORKER_HEIGHT;
         let result = vec![
-            (middle, out),
-            (middle, out + 1),
+            (to, out),
+            (to, out + 1),
             (center, out + 1),
             (center, out + 2),
         ];
         wires.push(edge(result, agent.color, '▼', story.hands_in(agent)));
-        let props = place(x, workers_y, worker_width, WORKER_HEIGHT);
-        cards.push(worker(story, agent, worker_width - 2, props));
+        let props = place(x, workers_y, card_width, CARD_HEIGHT);
+        cards.push(worker(story, agent, card_width - 4, props));
     }
-    // The three moments when the advisor speaks.
-    let advises = story.advises();
-    for (y, to, moment) in [
-        (3, leader_x - 1, 0),
-        (14, left - 1, 1),
-        (23, leader_x - 1, 2),
-    ] {
-        let points = vec![(ADVISOR_WIDTH, y), (to, y)];
-        let mut wire = edge(points, Color::Magenta, '▶', advises == Some(moment));
-        wire.animation = Some(Animation::Dashes);
-        wires.push(wire);
-    }
+    let row = CARD_HEIGHT / 2;
+    let to_leader = vec![(left + card_width, row), (middle - 1, row)];
+    wires.push(advice(story, to_leader, '▶'));
 
     let label = story.assign_label();
     let label_width = i32::try_from(label.chars().count()).unwrap_or(0);
-    let mut views = vec![View::wires(wires)];
-    views.push(advisor(story, place(0, 0, ADVISOR_WIDTH, height)));
-    views.push(leader(
-        story,
-        place(leader_x, 0, leader_width, LEADER_HEIGHT),
-    ));
     let label_x = center - label_width / 2;
+    let mut views = vec![View::wires(wires)];
+    views.push(advisor(story, place(left, 0, card_width, CARD_HEIGHT)));
+    views.push(leader(story, place(middle, 0, card_width, CARD_HEIGHT)));
     views.push(at(
         label_x,
-        LEADER_HEIGHT + 1,
+        CARD_HEIGHT + 1,
         label_width,
         1,
         vec![View::text(&label)],
     ));
     views.extend(cards);
-    let pull = place(leader_x, pull_y, leader_width, PULL_REQUEST_HEIGHT);
+    let pull = place(middle, pull_y, card_width, PULL_REQUEST_HEIGHT);
     views.push(pull_request(story, pull));
-    (views, height)
+    (views, pull_y + PULL_REQUEST_HEIGHT)
 }
 
-/// The workers below each other. The work goes down at their left, and the results
-/// at their right.
+/// The edge from the advisor to the leader: no other agent talks to the advisor.
+fn advice(story: &Story, points: Vec<(i32, i32)>, end: char) -> Wire {
+    let flows = story.advises();
+    let mut wire = edge(points, story::ADVISOR.color, end, flows);
+    wire.animation = flows.then_some(Animation::Dashes);
+    wire
+}
+
+/// The cards below each other. The work goes down at their left, and the results at
+/// their right.
 fn narrow_map(story: &Story, width: i32) -> (Vec<View>, i32) {
     let center = width / 2;
-    let workers_y = LEADER_HEIGHT + 2;
-    let pull_y = workers_y + 3 * WORKER_HEIGHT + 2;
-    let mut wires = Vec::new();
+    let card_width = width - 4;
+    let leader_y = CARD_HEIGHT + 2;
+    let leader_end = leader_y + CARD_HEIGHT;
+    let bus = leader_end + 1;
+    let workers_y = bus + 1;
+    let pull_y = workers_y + 3 * CARD_HEIGHT + 2;
+    let to_leader = vec![(center, CARD_HEIGHT), (center, leader_y - 1)];
+    let mut wires = vec![advice(story, to_leader, '▼')];
     let mut cards = Vec::new();
     for (index, agent) in (0..3).zip(story::workers()) {
-        let y = workers_y + index * WORKER_HEIGHT;
-        let middle = y + WORKER_HEIGHT / 2;
-        let bus = LEADER_HEIGHT + 1;
+        let y = workers_y + index * CARD_HEIGHT;
+        let middle = y + CARD_HEIGHT / 2;
         let down = vec![
-            (center, LEADER_HEIGHT),
+            (center, leader_end),
             (center, bus),
             (0, bus),
             (0, middle),
@@ -498,32 +505,28 @@ fn narrow_map(story: &Story, width: i32) -> (Vec<View>, i32) {
             (center, pull_y - 1),
         ];
         wires.push(edge(result, agent.color, '▼', story.hands_in(agent)));
-        let props = place(2, y, width - 4, WORKER_HEIGHT);
-        cards.push(worker(story, agent, width - 6, props));
+        let props = place(2, y, card_width, CARD_HEIGHT);
+        cards.push(worker(story, agent, card_width - 4, props));
     }
     let mut views = vec![View::wires(wires)];
-    views.push(leader(story, place(0, 0, width, LEADER_HEIGHT)));
+    views.push(advisor(story, place(2, 0, card_width, CARD_HEIGHT)));
+    views.push(leader(story, place(2, leader_y, card_width, CARD_HEIGHT)));
     views.extend(cards);
-    views.push(pull_request(
-        story,
-        place(0, pull_y, width, PULL_REQUEST_HEIGHT),
-    ));
-    let advisor_y = pull_y + PULL_REQUEST_HEIGHT;
-    let agent = &story::ADVISOR;
-    let (first, second) = story.advice();
-    let rows = vec![
-        bold(agent.color, &format!("{} · {}", agent.name, agent.role)),
-        dim(agent.model),
-        text(agent.color, &format!("» {first}")),
-        text(agent.color, &format!("» {second}")),
-    ];
-    views.push(card(
-        agent.color,
-        Some(agent.host),
-        place(0, advisor_y, width, 6),
-        rows,
-    ));
-    (views, advisor_y + 6)
+    let pull = place(2, pull_y, card_width, PULL_REQUEST_HEIGHT);
+    views.push(pull_request(story, pull));
+    (views, pull_y + PULL_REQUEST_HEIGHT)
+}
+
+/// The card of an agent: its nickname, its role and its model, and three rows on what it does.
+fn agent_card(agent: &Agent, border: Color, props: DivProps, rows: [View; 3]) -> View {
+    let mut all = vec![bold(agent.color, agent.role.label()), dim(agent.model)];
+    all.extend(rows);
+    card(border, Some(agent.name), props, all)
+}
+
+fn state_text(state: State, word: &str, step: i32) -> View {
+    let (sign, color) = sign(state, step);
+    text(color, &format!("{sign} {word}"))
 }
 
 fn leader(story: &Story, props: DivProps) -> View {
@@ -531,22 +534,21 @@ fn leader(story: &Story, props: DivProps) -> View {
     let used = story.context();
     let context = vec![
         dim("context"),
-        progress_bar(used, 10, agent.color),
+        progress_bar(used, 6, agent.color),
         dim(&format!("{used}%")),
     ];
-    let rows = vec![
-        bold(agent.color, &format!("{} · {}", agent.name, agent.role)),
-        dim(agent.model),
-        text(Color::BrightWhite, story.leader_does()),
-        row(1, context),
-    ];
-    card(agent.color, Some(agent.host), props, rows)
+    let state = if story.percent() == 100 {
+        state_text(State::Done, "done", story.step)
+    } else {
+        state_text(State::Working, "working", story.step)
+    };
+    let does = text(Color::White, story.leader_does());
+    agent_card(agent, agent.color, props, [row(1, context), does, state])
 }
 
 fn worker(story: &Story, agent: &Agent, width: i32, props: DivProps) -> View {
     let state = story.state(agent);
     let percent = story.agent_percent(agent);
-    let (sign, color) = sign(state, story.step);
     let word = match state {
         State::Queued => "idle",
         State::Working => "working",
@@ -557,37 +559,35 @@ fn worker(story: &Story, agent: &Agent, width: i32, props: DivProps) -> View {
         progress_bar(percent, (width - 6).clamp(4, 24), agent.color),
         dim(&format!("{percent:>3}%")),
     ];
-    let rows = vec![
-        bold(Color::BrightWhite, agent.name),
-        text(agent.color, agent.role),
-        dim(agent.model),
-        row(1, bar),
-        text(Color::White, story.does(agent)),
-        text(color, &format!("{sign} {word}")),
-    ];
     let border = if state == State::NeedsUser {
         Color::BrightYellow
     } else {
         agent.color
     };
-    card(border, Some(agent.host), props, rows)
+    let does = text(Color::White, story.does(agent));
+    let state = state_text(state, word, story.step);
+    agent_card(agent, border, props, [row(1, bar), does, state])
+}
+
+fn advisor(story: &Story, props: DivProps) -> View {
+    let agent = &story::ADVISOR;
+    let (first, second) = story.advice();
+    let state = if story.advises() {
+        state_text(State::Working, "advises", story.step)
+    } else if story.is_working(agent) {
+        state_text(State::Working, "reviews", story.step)
+    } else {
+        state_text(State::Queued, "on call", story.step)
+    };
+    let rows = [text(Color::White, first), text(Color::White, second), state];
+    agent_card(agent, agent.color, props, rows)
 }
 
 fn pull_request(story: &Story, props: DivProps) -> View {
-    let ready = story.percent() == 100;
-    let color = if ready {
-        Color::BrightGreen
+    let (color, state) = if story.percent() == 100 {
+        (Color::BrightGreen, "ready to merge")
     } else {
-        Color::Yellow
-    };
-    let checks = story.checks().map(|(name, state)| {
-        let (sign, sign_color) = sign(state, story.step);
-        text(sign_color, &format!("{sign} {name}"))
-    });
-    let title = if ready {
-        "pull request · ready to merge"
-    } else {
-        "pull request · draft"
+        (Color::Yellow, "draft")
     };
     let (added, removed, files) = story.changes();
     let changes = vec![
@@ -595,67 +595,20 @@ fn pull_request(story: &Story, props: DivProps) -> View {
         text(Color::Red, &format!("-{removed}")),
         dim(&format!("{files} files")),
     ];
-    let rows = vec![bold(color, title), row(1, changes), row(2, checks.into())];
-    card(color, None, props, rows)
+    let mut rows = vec![bold(color, state), row(1, changes)];
+    for pair in story.checks().chunks(2) {
+        let checks = pair
+            .iter()
+            .map(|(name, check)| state_text(*check, name, story.step));
+        rows.push(row(2, checks.collect()));
+    }
+    card(color, Some("pull request"), props, rows)
 }
 
-#[expect(
-    clippy::needless_pass_by_value,
-    reason = "props are always made for one view"
-)]
-fn advisor(story: &Story, props: DivProps) -> View {
-    let agent = &story::ADVISOR;
-    let (first, second) = story.advice();
-    let moment = |index: i32, name: &str| {
-        let now = story.advises() == Some(index);
-        let look = if now { bold } else { text };
-        look(
-            if now { Color::BrightWhite } else { agent.color },
-            &format!(" ◇ {name}"),
-        )
-    };
-    let note = |value: &str| dim(&format!(" ┆ {value}"));
-    let said = |value: &str| row(1, vec![dim(" ┆"), bold(agent.color, &format!("» {value}"))]);
-    let rows = vec![
-        bold(agent.color, &format!("     {}", agent.name)),
-        text(agent.color, "  advisor · on call"),
-        moment(0, "before a plan"),
-        note(""),
-        note("reads the plan,"),
-        note("the diff, and"),
-        note("every result"),
-        note(""),
-        note("last advice:"),
-        said(first),
-        said(second),
-        note(""),
-        note(""),
-        moment(1, "same error x2"),
-        note(""),
-        note(&format!("calls{:>11}", story.advice_count())),
-        note(&format!("tokens{:>10}", format!("{}k", story.tokens() / 5))),
-        note(""),
-        note("never writes"),
-        note("the code itself"),
-        note(""),
-        note(""),
-        moment(2, "before done"),
-    ];
-    let props = DivProps {
-        border: Border::Single,
-        border_fg: agent.color,
-        title: Some(agent.model.to_owned()),
-        ..props
-    };
-    View::div(props, rows)
-}
-
-/// One row for each task, and the border.
-const TASKS_HEIGHT: i32 = 9;
-
-fn tasks(story: &Story, props: DivProps) -> View {
-    let wide = props.width.unwrap_or(0) >= 56;
-    let rows = TASKS.iter().map(|task| {
+fn tasks(story: &Story, width: i32, entries: i32) -> View {
+    let count = usize::try_from(entries).unwrap_or(0);
+    let wide = width >= 56;
+    let rows = story.shown_tasks(count).into_iter().map(|task| {
         let state = task.state(story.step);
         let percent = task.percent(story.step);
         let (sign, color) = sign(state, story.step);
@@ -665,7 +618,7 @@ fn tasks(story: &Story, props: DivProps) -> View {
             State::Done => text(Color::White, task.label),
         };
         let mut cells = vec![
-            text(color, &format!(" {sign}")),
+            text(color, sign),
             flexible(name),
             column(7, text(task.owner.color, task.owner.name)),
         ];
@@ -682,30 +635,26 @@ fn tasks(story: &Story, props: DivProps) -> View {
         row(1, cells)
     });
     let (done, total) = story.done();
-    panel(&format!("tasks {done}/{total}"), props, rows.collect())
+    list(&format!("tasks {done}/{total}"), entries, rows.collect())
 }
 
 /// The last things that happened in the graph. The newest is at the bottom.
-fn log(story: &Story, height: i32) -> View {
+fn log(story: &Story, entries: i32) -> View {
+    let count = usize::try_from(entries).unwrap_or(0);
     let events = story.log();
-    let count = usize::try_from(height - 2).unwrap_or(0);
     let first = events.len().saturating_sub(count);
     let rows = events[first..].iter().map(|event| {
         row(
             1,
             vec![
-                dim(&format!(" {}", story::time_of(event.step))),
+                dim(&story::time_of(event.step)),
                 text(event.color, event.sign),
-                column(5, bold(event.color, event.who)),
+                column(7, bold(event.color, event.who)),
                 flexible(text(Color::White, &event.text)),
             ],
         )
     });
-    let props = DivProps {
-        height: u16::try_from(height).ok(),
-        ..DivProps::default()
-    };
-    panel("log", props, rows.collect())
+    list("log", entries, rows.collect())
 }
 
 #[cfg(test)]
@@ -715,12 +664,16 @@ mod tests {
     use visage_tui::tui::layout_state::LayoutState;
 
     use super::story::LENGTH;
-    use super::{Shown, screen};
+    use super::{Shown, hidden, screen};
 
     fn rows(step: i32, size: (i32, i32)) -> Vec<String> {
+        scrolled(step, size, 0)
+    }
+
+    fn scrolled(step: i32, size: (i32, i32), top: i32) -> Vec<String> {
         let shown = Shown {
             step: Signal::new(step),
-            top: Signal::new(0),
+            top: Signal::new(top),
             paused: Signal::new(false),
         };
         let mut app = Runtime::terminal(screen(shown, Signal::new(size)));
@@ -735,11 +688,30 @@ mod tests {
         for step in 0..LENGTH {
             for width in [44, 80, 120, 180] {
                 let shown = rows(step, (width, 90)).join("\n");
-                for part in ["tasks ", "─ log ─", "pull request", "nova · leader", "kite"] {
+                for part in [
+                    "tasks ",
+                    "─ graph ─",
+                    "─ log ─",
+                    "pull request",
+                    "opus 5.6",
+                    "sonnet 5.6",
+                ] {
                     assert!(shown.contains(part), "{part} at {width}, step {step}");
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_scroll_moves_only_the_nodes() {
+        let size = (48, 52);
+        let (before, after) = (rows(20, size), scrolled(20, size, hidden(size)));
+        let (first, end) = (4, 52 - 16);
+        assert_eq!(before[..first], after[..first]);
+        assert_eq!(before[end..], after[end..]);
+        let has = |shown: &[String], part: &str| shown.iter().any(|row| row.contains(part));
+        assert!(has(&before, "<sage>") && !has(&before, "pull request ─"));
+        assert!(!has(&after[..end], "<sage>") && has(&after, "pull request ─"));
     }
 
     #[test]

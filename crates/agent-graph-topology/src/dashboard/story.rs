@@ -3,6 +3,8 @@
 
 use visage_tui::Color;
 
+use crate::role::Role;
+
 /// The steps of the story, and then it starts again.
 pub(super) const LENGTH: i32 = 120;
 /// The seconds that one step stands for.
@@ -15,49 +17,50 @@ const THIRD_ADVICE: i32 = 80;
 
 #[derive(Debug, PartialEq)]
 pub(super) struct Agent {
+    /// Its nickname in the room, in `<>` as everywhere on the screen.
     pub(super) name: &'static str,
-    pub(super) role: &'static str,
+    pub(super) role: Role,
     pub(super) model: &'static str,
     pub(super) host: &'static str,
     pub(super) color: Color,
 }
 
 pub(super) const LEADER: Agent = Agent {
-    name: "nova",
-    role: "leader",
+    name: "<nova>",
+    role: Role::Leader,
     model: "opus 5.6",
     host: "laptop",
     color: Color::Yellow,
 };
 const KITE: Agent = Agent {
-    name: "kite",
-    role: "worker",
+    name: "<kite>",
+    role: Role::Worker,
     model: "sonnet 5.6",
     host: "laptop",
     color: Color::BrightBlue,
 };
 const WREN: Agent = Agent {
-    name: "wren",
-    role: "tester",
+    name: "<wren>",
+    role: Role::Tester,
     model: "haiku 5.5",
     host: "build-box",
     color: Color::Green,
 };
 const FINCH: Agent = Agent {
-    name: "finch",
-    role: "writer",
+    name: "<finch>",
+    role: Role::Writer,
     model: "haiku 5.5",
     host: "laptop",
     color: Color::Cyan,
 };
 pub(super) const ADVISOR: Agent = Agent {
-    name: "sage",
-    role: "advisor",
+    name: "<sage>",
+    role: Role::Advisor,
     model: "fable 5.2",
     host: "cloud",
     color: Color::Magenta,
 };
-pub(super) const TEAM: [Agent; 5] = [LEADER, KITE, WREN, FINCH, ADVISOR];
+const TEAM: [Agent; 5] = [LEADER, KITE, WREN, FINCH, ADVISOR];
 
 pub(super) fn workers() -> [&'static Agent; 3] {
     [&TEAM[1], &TEAM[2], &TEAM[3]]
@@ -103,7 +106,7 @@ const fn task(
     }
 }
 
-pub(super) const TASKS: [Task; 7] = [
+const TASKS: [Task; 7] = [
     task(
         "reproduce the bug",
         WREN,
@@ -214,6 +217,20 @@ impl Story {
         time_of(self.step)
     }
 
+    /// At most `count` tasks. The oldest finished ones go first, and then the ones that
+    /// are the furthest from their start.
+    pub(super) fn shown_tasks(&self, count: usize) -> Vec<&'static Task> {
+        let mut hidden = TASKS.len().saturating_sub(count);
+        let mut shown: Vec<&Task> = TASKS.iter().collect();
+        shown.retain(|task| {
+            let hide = hidden > 0 && task.state(self.step) == State::Done;
+            hidden -= usize::from(hide);
+            !hide
+        });
+        shown.truncate(count);
+        shown
+    }
+
     pub(super) fn done(&self) -> (usize, usize) {
         let done = TASKS
             .iter()
@@ -260,7 +277,7 @@ impl Story {
     pub(super) fn question(&self) -> Option<&'static str> {
         (QUESTION.0..QUESTION.1)
             .contains(&self.step)
-            .then_some("kite: keep the old cookie?")
+            .then_some("<kite>: keep the old cookie?")
     }
 
     fn tasks_of(agent: &Agent) -> impl Iterator<Item = &'static Task> {
@@ -301,9 +318,9 @@ impl Story {
     pub(super) fn leader_does(&self) -> &'static str {
         match self.step {
             ..10 => "makes the plan",
-            10..68 => "assigns and merges parts",
-            68..90 => "waits for the review",
-            90..98 => "opens the pull request",
+            10..68 => "assigns the work",
+            68..90 => "waits for review",
+            90..98 => "opens the PR",
             _ => "all done",
         }
     }
@@ -352,16 +369,13 @@ impl Story {
         ]
     }
 
-    /// Which of its three moments the advisor speaks in now.
-    pub(super) fn advises(&self) -> Option<i32> {
+    pub(super) fn advises(&self) -> bool {
         [FIRST_ADVICE, SECOND_ADVICE, THIRD_ADVICE]
             .into_iter()
-            .zip(0..)
-            .find(|(start, _)| (*start..start + 6).contains(&self.step))
-            .map(|(_, moment)| moment)
+            .any(|start| (start..start + 6).contains(&self.step))
     }
 
-    pub(super) fn advice_count(&self) -> usize {
+    fn advice_count(&self) -> usize {
         let moments = [FIRST_ADVICE, SECOND_ADVICE, THIRD_ADVICE];
         moments.iter().filter(|start| **start <= self.step).count()
     }
@@ -388,7 +402,7 @@ impl Story {
         let say = |step, agent: &Agent, sign, text: &str| event(step, agent, sign, text.to_owned());
         let mut events = vec![say(0, &LEADER, "+", "opened the room fix-login")];
         for (step, agent) in (1..).zip(&TEAM[1..]) {
-            let text = format!("joined the room as {} · {}", agent.role, agent.host);
+            let text = format!("joined the room as {} · {}", agent.role.label(), agent.host);
             events.push(event(step, agent, "+", text));
         }
         events.extend([
@@ -399,9 +413,14 @@ impl Story {
                 who: "you",
                 color: Color::BrightYellow,
                 sign: "!",
-                text: "answered kite: no, drop it".to_owned(),
+                text: "answered <kite>: no, drop it".to_owned(),
             },
-            say(SECOND_ADVICE - 2, &WREN, "?", "same error x2, asks sage"),
+            say(
+                SECOND_ADVICE - 2,
+                &LEADER,
+                "?",
+                "asks <sage>: <wren> has the same error x2",
+            ),
             say(SECOND_ADVICE, &ADVISOR, "»", "wrong fixture, not the code"),
             say(THIRD_ADVICE, &ADVISOR, "»", "good to go, ship it"),
             say(104, &FINCH, "-", "left the room"),
@@ -436,6 +455,19 @@ mod tests {
         let percents: Vec<i32> = (0..LENGTH).map(|step| Story::at(step).percent()).collect();
         assert!(percents.is_sorted(), "{percents:?}");
         assert_eq!((percents[0], percents.last()), (0, Some(&100)));
+    }
+
+    #[test]
+    fn the_short_task_list_has_all_tasks_in_progress() {
+        for step in 0..LENGTH {
+            let story = Story::at(step);
+            let shown = story.shown_tasks(5);
+            assert_eq!(shown.len(), 5);
+            let working = shown
+                .iter()
+                .filter(|task| task.state(step) == State::Working);
+            assert_eq!(working.count(), story.working(), "step {step}");
+        }
     }
 
     #[test]
