@@ -98,13 +98,13 @@ impl Layout {
             .iter()
             .map(|line| row_width(line.iter().map(|child| child.width)));
         let inner = widths.max().unwrap_or(0).max(WIDTH);
-        let center = match lines.as_slice() {
-            [line] => i32::midpoint(line[0].center, {
-                let last = &line[line.len() - 1];
-                row_width(line.iter().map(|child| child.width)) - last.width + last.center
-            }),
-            _ => left + inner / 2,
-        };
+        // Over the middle of the first line, so the line down to it has no kink.
+        let center = lines.first().map_or(WIDTH / 2, |line| {
+            let last = &line[line.len() - 1];
+            let line_width = row_width(line.iter().map(|child| child.width));
+            let last_center = line_width - last.width + last.center;
+            left + (inner - line_width) / 2 + i32::midpoint(line[0].center, last_center)
+        });
         let mut joined = Self {
             width: left + inner,
             height: HEIGHT,
