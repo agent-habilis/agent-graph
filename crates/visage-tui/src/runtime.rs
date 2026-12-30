@@ -289,9 +289,9 @@ mod tests {
     fn wire(points: &[(i32, i32)], animation: Option<Animation>) -> Wire {
         Wire {
             points: points.to_vec(),
-            fg: Color::Blue,
+            color: Color::Blue,
             animation,
-            animation_fg: Color::BrightYellow,
+            animation_color: Color::BrightYellow,
         }
     }
 

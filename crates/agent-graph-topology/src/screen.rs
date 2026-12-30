@@ -184,7 +184,8 @@ struct Look {
     fill: Color,
     text: Color,
     attrs: Attrs,
-    /// What moves on the edges that go to this level.
+    /// The edges that go to this level, and what moves on them.
+    edge: Color,
     flow: Color,
 }
 
@@ -196,6 +197,7 @@ const LOOKS: [Look; 6] = [
         fill: Color::Magenta,
         text: Color::BrightWhite,
         attrs: Attrs::BOLD,
+        edge: Color::Inherit,
         flow: Color::Inherit,
     },
     Look {
@@ -203,6 +205,7 @@ const LOOKS: [Look; 6] = [
         fill: Color::Inherit,
         text: Color::BrightCyan,
         attrs: Attrs::BOLD,
+        edge: Color::Cyan,
         flow: Color::BrightCyan,
     },
     Look {
@@ -210,6 +213,7 @@ const LOOKS: [Look; 6] = [
         fill: Color::Yellow,
         text: Color::Black,
         attrs: Attrs::NONE,
+        edge: Color::Yellow,
         flow: Color::BrightYellow,
     },
     Look {
@@ -217,6 +221,7 @@ const LOOKS: [Look; 6] = [
         fill: Color::Inherit,
         text: Color::BrightGreen,
         attrs: Attrs::UNDERLINE,
+        edge: Color::Green,
         flow: Color::BrightGreen,
     },
     Look {
@@ -224,6 +229,7 @@ const LOOKS: [Look; 6] = [
         fill: Color::Blue,
         text: Color::BrightWhite,
         attrs: Attrs::ITALIC,
+        edge: Color::Blue,
         flow: Color::BrightBlue,
     },
     Look {
@@ -231,6 +237,7 @@ const LOOKS: [Look; 6] = [
         fill: Color::Inherit,
         text: Color::BrightRed,
         attrs: Attrs::NONE,
+        edge: Color::Red,
         flow: Color::BrightRed,
     },
 ];
@@ -239,11 +246,12 @@ const LOOKS: [Look; 6] = [
 const FLOWS: [Animation; 3] = [Animation::Dots, Animation::Dashes, Animation::Pulse];
 
 fn wire(edge: &Edge) -> Wire {
+    let look = &LOOKS[edge.level % LOOKS.len()];
     Wire {
         points: edge.points.clone(),
+        color: look.edge,
         animation: Some(FLOWS[(edge.level - 1) % FLOWS.len()]),
-        animation_fg: LOOKS[edge.level % LOOKS.len()].flow,
-        ..Wire::default()
+        animation_color: look.flow,
     }
 }
 

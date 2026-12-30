@@ -122,11 +122,11 @@ pub struct Wire {
     /// `(x, y)` from the top-left cell of the parent's content. Two points next to
     /// each other share their x or their y.
     pub points: Vec<(i32, i32)>,
-    pub fg: Color,
+    pub color: Color,
     /// Shows a flow from the first point to the last.
     pub animation: Option<Animation>,
-    /// The color of the part that moves. [`Color::Inherit`] takes `fg`.
-    pub animation_fg: Color,
+    /// The color of the part that moves. [`Color::Inherit`] takes `color`.
+    pub animation_color: Color,
 }
 
 /// How a [`Wire`] shows its flow. Wires that start at the same point move

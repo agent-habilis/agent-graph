@@ -240,10 +240,10 @@ fn add_wire_cell(
     flow: Flow,
 ) {
     let moves = matches!(flow, Flow::Dot | Flow::Dash | Flow::Thick);
-    let fg = if moves && wire.animation_fg != Color::Inherit {
-        wire.animation_fg.packed()
+    let fg = if moves && wire.animation_color != Color::Inherit {
+        wire.animation_color.packed()
     } else {
-        wire.fg.packed()
+        wire.color.packed()
     };
     let cell = cells.entry(at).or_insert(WireCell { sides, fg, flow });
     cell.sides |= sides;
