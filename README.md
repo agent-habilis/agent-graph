@@ -18,7 +18,7 @@ agent-graph plug
 Or from source:
 
 ```sh
-cargo install --git https://github.com/agent-habilis/agent-graph
+cargo +nightly-2026-08-21 install --locked --git https://github.com/agent-habilis/agent-graph agent-graph
 agent-graph plug
 ```
 
