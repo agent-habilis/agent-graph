@@ -1,0 +1,17 @@
+[package]
+name = "visage-tui"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+description = "Terminal UI from generator components: signals, layout, paint, and a minimal ANSI diff."
+publish = false
+
+[lints]
+workspace = true
+
+[dependencies]
+crossterm = "0.29"
+unicode-segmentation = "1"
+unicode-width = "0.2"

@@ -1,0 +1,130 @@
+//! Shows a component on the real terminal, full screen, until the input handler
+//! stops it.
+
+use std::io::{self, IsTerminal, Write};
+use std::ops::ControlFlow;
+use std::panic;
+use std::sync::Once;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
+
+use crossterm::cursor::{Hide, Show};
+use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture};
+pub use crossterm::event::{Event, KeyCode, KeyEvent, KeyEventKind, KeyModifiers, MouseEventKind};
+use crossterm::terminal::{
+    self, BeginSynchronizedUpdate, EndSynchronizedUpdate, EnterAlternateScreen,
+    LeaveAlternateScreen,
+};
+use crossterm::{execute, queue};
+
+use crate::component::ComponentBox;
+use crate::runtime::{Runtime, render_frame};
+use crate::signal::Signal;
+use crate::tui::layout_state::LayoutState;
+
+/// Columns and rows.
+pub type Size = (i32, i32);
+
+/// The terminal belongs to a [`Session`] now.
+static ACTIVE: AtomicBool = AtomicBool::new(false);
+
+/// Raw mode, the alternate screen, and the mouse. `Drop` gives them back.
+struct Session;
+
+impl Session {
+    fn start() -> io::Result<Self> {
+        static HOOK: Once = Once::new();
+        // With `panic = "abort"` no `Drop` runs, but the panic hook does. It also
+        // must run before the message, or the alternate screen hides it.
+        HOOK.call_once(|| {
+            let next = panic::take_hook();
+            panic::set_hook(Box::new(move |info| {
+                restore();
+                next(info);
+            }));
+        });
+        ACTIVE.store(true, Ordering::SeqCst);
+        let session = Self;
+        terminal::enable_raw_mode()?;
+        execute!(io::stdout(), EnterAlternateScreen, EnableMouseCapture, Hide)?;
+        Ok(session)
+    }
+}
+
+impl Drop for Session {
+    fn drop(&mut self) {
+        restore();
+    }
+}
+
+fn restore() {
+    if ACTIVE.swap(false, Ordering::SeqCst) {
+        // Nothing useful is left to do when the terminal is gone.
+        let _ = execute!(
+            io::stdout(),
+            EndSynchronizedUpdate,
+            Show,
+            DisableMouseCapture,
+            LeaveAlternateScreen
+        );
+        let _ = terminal::disable_raw_mode();
+    }
+}
+
+/// The size, or 80x24 for a terminal that does not report one.
+fn size() -> io::Result<Size> {
+    let (width, height) = terminal::size()?;
+    Ok(if width == 0 || height == 0 {
+        (80, 24)
+    } else {
+        (i32::from(width), i32::from(height))
+    })
+}
+
+/// Shows `component` until `on_event` breaks. `component` gets the size of the
+/// terminal as a signal. `on_event` gets each event, and the size at that time.
+///
+/// # Errors
+///
+/// When stdin or stdout is not a terminal, or on an I/O error of it.
+pub fn run(
+    component: impl FnOnce(Signal<Size>) -> ComponentBox,
+    mut on_event: impl FnMut(&Event, Size) -> ControlFlow<()>,
+) -> io::Result<()> {
+    if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
+        return Err(io::Error::other("stdin and stdout must be a terminal"));
+    }
+    let _session = Session::start()?;
+    let viewport = Signal::new(size()?);
+    let mut runtime = Runtime::terminal(component(viewport.clone()));
+    let mut layout = LayoutState::new();
+    let mut shown = None;
+    loop {
+        let (width, height) = viewport.peek();
+        let (bytes, buffer) =
+            render_frame(&mut runtime, &mut layout, shown.as_ref(), width, height);
+        shown = Some(buffer);
+        if !bytes.is_empty() {
+            let mut stdout = io::stdout().lock();
+            queue!(stdout, BeginSynchronizedUpdate)?;
+            stdout.write_all(bytes.as_bytes())?;
+            execute!(stdout, EndSynchronizedUpdate)?;
+        }
+        // Wait for a change, and take every event that is ready before the next
+        // frame: a wheel sends many.
+        while !runtime.tick() && viewport.peek() == (width, height) {
+            loop {
+                let event = event::read()?;
+                if let Event::Resize(..) = event {
+                    viewport.set(size()?);
+                }
+                if on_event(&event, viewport.peek()).is_break() {
+                    return Ok(());
+                }
+                if !event::poll(Duration::ZERO)? {
+                    break;
+                }
+            }
+        }
+    }
+}
