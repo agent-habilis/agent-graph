@@ -1,9 +1,9 @@
 //! The full-screen view of `agent-graph topology`. For now it shows an example
 //! tree, not a graph.
 
-use std::io;
 use std::ops::ControlFlow;
 use std::rc::Rc;
+use std::{io, iter};
 
 use visage_tui::terminal::{
     self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
@@ -14,6 +14,7 @@ use visage_tui::{
 };
 
 use crate::names::Names;
+use crate::role::{Agent, Role};
 use crate::tree::{Edge, Gaps, Layout, NODE_HEIGHT, Node, Tree};
 
 /// 63 nodes: higher than any window, also a wide one.
@@ -43,7 +44,16 @@ const STEP: i32 = 3;
 /// When stdin or stdout is not a terminal, or on an I/O error of it.
 pub fn show() -> io::Result<()> {
     let mut names = Names::new(fastrand::Rng::new());
-    let tree = Tree::binary(LEVELS, &mut || names.next());
+    // The root is the first one, and the only leader.
+    let mut roles = iter::once(Role::Leader).chain(iter::repeat_with(|| {
+        let others = Role::ALL.into_iter().filter(|role| *role != Role::Leader);
+        let others: Vec<Role> = others.collect();
+        fastrand::choice(others).unwrap_or(Role::Default)
+    }));
+    let tree = Tree::binary(LEVELS, &mut || Agent {
+        name: names.next(),
+        role: roles.next().unwrap_or(Role::Default),
+    });
     // The first layout is for a wide terminal: `screen` makes the real one.
     let camera = Camera::new(tree, (i32::MAX, 0));
     let shown = camera.clone();
@@ -380,7 +390,17 @@ fn square(node: &Node) -> View {
         attrs: look.attrs,
         ..TextProps::default()
     };
-    View::div(props, vec![View::styled_text(text, &node.name)])
+    let role = TextProps {
+        fg: look.text,
+        ..TextProps::default()
+    };
+    View::div(
+        props,
+        vec![
+            View::styled_text(text, &node.agent.name),
+            View::styled_text(role, node.agent.role.label()),
+        ],
+    )
 }
 
 fn on_event(camera: &Camera, event: &Event, size: Size) -> ControlFlow<()> {
@@ -438,6 +458,7 @@ mod tests {
     use visage_tui::tui::layout_state::LayoutState;
 
     use super::{Camera, HELP, header_texts, on_event, screen};
+    use crate::role::{Agent, Role};
     use crate::tree::Tree;
 
     const SIZE: Size = (40, 12);
@@ -446,7 +467,14 @@ mod tests {
         let mut count = 0;
         let tree = Tree::binary(levels, &mut || {
             count += 1;
-            format!("node-{count}")
+            Agent {
+                name: format!("node-{count}"),
+                role: if count == 1 {
+                    Role::Leader
+                } else {
+                    Role::Worker
+                },
+            }
         });
         Camera::new(tree, size)
     }
@@ -466,18 +494,20 @@ mod tests {
 
     #[test]
     fn a_small_tree_is_in_the_middle_of_the_window() {
-        let shown = rows(&camera(2, (35, 13)), (35, 13));
+        let shown = rows(&camera(2, (35, 15)), (35, 15));
         let expected = [
             " agent-graph topology          2/3",
             "",
             "          ┌─────────────┐",
             "          │   node-1    │",
+            "          │  \u{f04aa} leader   │",
             "          └─────────────┘",
             "                 ○",
             "         ┌───────┴───────┐",
             "         ▼               ▼",
             "  ┌─────────────┐ ┌─────────────┐",
             "  │   node-2    │ │   node-3    │",
+            "  │  \u{f1322} worker   │ │  \u{f1322} worker   │",
             "  └─────────────┘ └─────────────┘",
         ];
         assert_eq!(shown[..expected.len()], expected);
@@ -490,18 +520,18 @@ mod tests {
             " agent-graph top…",
             "  ┌─────────────┐",
             "  │   node-1    │",
+            "  │  \u{f04aa} leader   │",
             "  └─────────────┘",
             "         ○",
             "┌────────┤",
             "│        ▼",
             "│ ┌─────────────┐",
             "│ │   node-2    │",
+            "│ │  \u{f1322} worker   │",
             "│ └─────────────┘",
-            "│",
-            "•────────┐",
+            "•",
+            "└────────┐",
             "         ▼",
-            "  ┌─────────────┐",
-            "  │   node-3    │",
         ];
         assert_eq!(shown[..expected.len()], expected);
     }

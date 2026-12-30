@@ -1,6 +1,7 @@
 #![feature(coroutines)]
 
 mod names;
+mod role;
 mod screen;
 mod tree;
 

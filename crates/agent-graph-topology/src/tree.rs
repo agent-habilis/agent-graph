@@ -1,11 +1,13 @@
 //! A tree, and where its nodes and lines go. Positions are terminal cells.
 
+use crate::role::Agent;
+
 /// The columns of a node with enough room, and the least that a node can have.
 pub(crate) const NODE_WIDTH: u16 = 15;
 const WIDTH: i32 = NODE_WIDTH as i32;
 const MIN_WIDTH: i32 = 5;
-/// The rows of a node: its name, with a border.
-pub(crate) const NODE_HEIGHT: u16 = 3;
+/// The rows of a node: its name and its role, with a border.
+pub(crate) const NODE_HEIGHT: u16 = 4;
 const HEIGHT: i32 = NODE_HEIGHT as i32;
 
 /// The free cells between two siblings, and between two lines of nodes.
@@ -34,19 +36,19 @@ const TRUNK: i32 = 2;
 
 #[derive(Debug)]
 pub(crate) struct Tree {
-    pub(crate) name: String,
+    pub(crate) agent: Agent,
     pub(crate) children: Vec<Tree>,
 }
 
 impl Tree {
     /// A binary tree where each branch has `levels` nodes, at least one.
-    pub(crate) fn binary(levels: u32, name: &mut impl FnMut() -> String) -> Self {
+    pub(crate) fn binary(levels: u32, agent: &mut impl FnMut() -> Agent) -> Self {
         Self {
-            name: name(),
+            agent: agent(),
             children: if levels > 1 {
                 vec![
-                    Self::binary(levels - 1, name),
-                    Self::binary(levels - 1, name),
+                    Self::binary(levels - 1, agent),
+                    Self::binary(levels - 1, agent),
                 ]
             } else {
                 Vec::new()
@@ -70,7 +72,7 @@ pub(crate) struct Node {
     pub(crate) width: i32,
     /// The root has level 0.
     pub(crate) level: usize,
-    pub(crate) name: String,
+    pub(crate) agent: Agent,
 }
 
 /// The line from a parent to a child.
@@ -118,11 +120,16 @@ impl Layout {
                 _ => lines.push(vec![child]),
             }
         }
-        Self::join(&tree.name, child_width.clamp(MIN_WIDTH, WIDTH), lines, gaps)
+        Self::join(
+            &tree.agent,
+            child_width.clamp(MIN_WIDTH, WIDTH),
+            lines,
+            gaps,
+        )
     }
 
     /// A node over the lines of its children.
-    fn join(name: &str, node_width: i32, lines: Vec<Vec<Self>>, gaps: Gaps) -> Self {
+    fn join(agent: &Agent, node_width: i32, lines: Vec<Vec<Self>>, gaps: Gaps) -> Self {
         let left = if lines.len() > 1 { TRUNK } else { 0 };
         let widths = lines
             .iter()
@@ -147,7 +154,7 @@ impl Layout {
                 y: 0,
                 width: node_width,
                 level: 0,
-                name: name.to_owned(),
+                agent: agent.clone(),
             }],
             edges: Vec::new(),
         };
@@ -180,7 +187,7 @@ impl Layout {
             y: node.y + y,
             width: node.width,
             level: node.level + 1,
-            name: node.name,
+            agent: node.agent,
         }));
         let edges = part.edges.into_iter();
         self.edges.extend(edges.map(|edge| {
@@ -199,12 +206,20 @@ impl Layout {
 #[cfg(test)]
 mod tests {
     use super::{Gaps, HEIGHT, Layout, MIN_WIDTH, Tree, WIDTH};
+    use crate::role::{Agent, Role};
+
+    fn worker(name: &str) -> Agent {
+        Agent {
+            name: name.to_owned(),
+            role: Role::Worker,
+        }
+    }
 
     fn binary(levels: u32, max_width: i32) -> Layout {
         let mut count = 0;
         let tree = Tree::binary(levels, &mut || {
             count += 1;
-            count.to_string()
+            worker(&count.to_string())
         });
         Layout::new(&tree, max_width, Gaps::WIDE)
     }
@@ -224,12 +239,12 @@ mod tests {
     #[test]
     fn children_that_fit_go_side_by_side_under_the_middle_of_the_parent() {
         let layout = binary(2, 33);
-        assert_eq!(places(&layout), [(9, 0), (0, 8), (18, 8)]);
+        assert_eq!(places(&layout), [(9, 0), (0, 9), (18, 9)]);
         assert_eq!(
             [&layout.edges[0].points[..], &layout.edges[1].points[..]],
             [
-                [(16, 3), (16, 5), (7, 5), (7, 7)],
-                [(16, 3), (16, 5), (25, 5), (25, 7)]
+                [(16, 4), (16, 6), (7, 6), (7, 8)],
+                [(16, 4), (16, 6), (25, 6), (25, 8)]
             ]
         );
     }
@@ -237,11 +252,11 @@ mod tests {
     #[test]
     fn children_that_do_not_fit_go_in_more_lines_on_a_trunk() {
         let layout = binary(2, 32);
-        assert_eq!(places(&layout), [(2, 0), (2, 8), (2, 16)]);
+        assert_eq!(places(&layout), [(2, 0), (2, 9), (2, 18)]);
         assert_eq!(layout.width, 17);
         assert_eq!(
             layout.edges[1].points,
-            [(9, 3), (9, 5), (0, 5), (0, 13), (9, 13), (9, 15)]
+            [(9, 4), (9, 6), (0, 6), (0, 15), (9, 15), (9, 17)]
         );
     }
 
@@ -262,11 +277,11 @@ mod tests {
     #[test]
     fn many_children_fill_each_line_first() {
         let leaf = |name: &str| Tree {
-            name: name.to_owned(),
+            agent: worker(name),
             children: Vec::new(),
         };
         let tree = Tree {
-            name: "root".to_owned(),
+            agent: worker("root"),
             children: ["a", "b", "c", "d", "e"].map(leaf).into(),
         };
         let rows: Vec<i32> = Layout::new(&tree, 40, Gaps::WIDE)
@@ -274,7 +289,7 @@ mod tests {
             .iter()
             .map(|it| it.y)
             .collect();
-        assert_eq!(rows, [0, 8, 8, 16, 16, 24]);
+        assert_eq!(rows, [0, 9, 9, 18, 18, 27]);
     }
 
     #[test]
@@ -293,7 +308,7 @@ mod tests {
         let mut count = 0;
         let tree = Tree::binary(6, &mut || {
             count += 1;
-            count.to_string()
+            worker(&count.to_string())
         });
         for (max_width, gaps) in (15..620).flat_map(|it| [(it, Gaps::WIDE), (it, Gaps::TIGHT)]) {
             let layout = Layout::new(&tree, max_width, gaps);
