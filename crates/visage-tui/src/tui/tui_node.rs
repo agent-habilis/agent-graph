@@ -7,7 +7,7 @@ use crate::tui::text_align::TextAlign;
 use crate::tui::truncate::Truncate;
 use crate::tui::wrap::Wrap;
 use crate::view::{
-    AlignItems, Border, FlexDirection, FlexWrap, JustifyContent, Padding, Pixels, Position, Wire,
+    AlignItems, Border, FlexDirection, FlexWrap, JustifyContent, Padding, Position, Wire,
 };
 
 #[derive(Debug, Clone)]
@@ -42,7 +42,6 @@ pub struct TuiNode {
     pub position: Position,
     pub scroll: (i32, i32),
     pub wires: Rc<[Wire]>,
-    pub frames: Rc<[Pixels]>,
 
     // Style.
     pub fg: i32,
@@ -107,7 +106,6 @@ impl TuiNode {
             position: Position::Flow,
             scroll: (0, 0),
             wires: Rc::from([]),
-            frames: Rc::from([]),
             fg: DEFAULT_COLOR,
             bg: DEFAULT_COLOR,
             attrs: 0,

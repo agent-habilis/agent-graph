@@ -122,10 +122,6 @@ pub(crate) fn paint_node(
         paint_wires(buffer, node, clip, style);
         return;
     }
-    if node.tag == Tag::Sprite {
-        paint_sprite(buffer, node, clip, style);
-        return;
-    }
     if node.tag == Tag::Text {
         paint_text(buffer, node, clip, style);
         return;
@@ -284,36 +280,6 @@ fn add_wire_cell(
     if flow >= cell.flow {
         cell.fg = fg;
         cell.flow = flow;
-    }
-}
-
-fn paint_sprite(buffer: &mut ScreenBuffer, node: &TuiNode, clip: Clip, style: Style) {
-    let Ok(count) = i32::try_from(node.frames.len()) else {
-        return;
-    };
-    if count == 0 {
-        return;
-    }
-    buffer.animated |= count > 1;
-    let step = usize::try_from(buffer.clock.rem_euclid(count)).unwrap_or(0);
-    let frame = &node.frames[step];
-    let (width, height) = frame.cells();
-    for y in 0..height {
-        for x in 0..width {
-            let (top, bottom) = (frame.get(x, 2 * y), frame.get(x, 2 * y + 1));
-            let (glyph, fg, bg) = match (top, bottom) {
-                (Color::Inherit, Color::Inherit) => continue,
-                (Color::Inherit, _) => ("▄", bottom, style.bg),
-                (_, Color::Inherit) => ("▀", top, style.bg),
-                _ => ("▀", top, bottom.packed()),
-            };
-            let look = Style {
-                fg: fg.packed(),
-                bg,
-                attrs: style.attrs,
-            };
-            put(buffer, clip, node.lx + x, node.ly + y, glyph, look, 1);
-        }
     }
 }
 

@@ -8,7 +8,6 @@
 
 use std::collections::HashSet;
 use std::hash::BuildHasher;
-use std::rc::Rc;
 
 use crate::component::{ComponentBox, Instance};
 use crate::component_mount::ComponentMount;
@@ -24,7 +23,6 @@ pub(crate) fn node_of<Handle: Copy>(mounted: &Mounted<Handle>) -> Handle {
         Mounted::Text(node, _, _)
         | Mounted::Div(node, _, _)
         | Mounted::Wires(node, _)
-        | Mounted::Sprite(node, _)
         | Mounted::Hole(node) => *node,
         Mounted::Component(mount) => node_of(&mount.child),
     }
@@ -56,11 +54,6 @@ pub fn mount<Backend: Host>(
             let node = host.create_wires(&wires);
             host.insert(parent, node, before);
             Mounted::Wires(node, wires)
-        }
-        View::Sprite(frames) => {
-            let node = host.create_sprite(&frames);
-            host.insert(parent, node, before);
-            Mounted::Sprite(node, frames)
         }
         View::Hole => {
             let node = host.create_hole();
@@ -131,11 +124,7 @@ pub fn mount_root<Backend: Host>(
 pub fn unmount<Backend: Host>(host: &mut Backend, mounted: &Mounted<Backend::Node>) {
     match mounted {
         Mounted::Component(mount) => unmount(host, &mount.child),
-        Mounted::Text(..)
-        | Mounted::Div(..)
-        | Mounted::Wires(..)
-        | Mounted::Sprite(..)
-        | Mounted::Hole(_) => {
+        Mounted::Text(..) | Mounted::Div(..) | Mounted::Wires(..) | Mounted::Hole(_) => {
             host.remove(node_of(mounted));
         }
     }
@@ -173,12 +162,6 @@ pub fn patch<Backend: Host>(
                 host.set_wires(node, &wires);
             }
             Mounted::Wires(node, wires)
-        }
-        (Mounted::Sprite(node, old_frames), View::Sprite(frames)) => {
-            if !Rc::ptr_eq(&old_frames, &frames) && old_frames != frames {
-                host.set_sprite(node, &frames);
-            }
-            Mounted::Sprite(node, frames)
         }
         (Mounted::Hole(node), View::Hole) => Mounted::Hole(node),
         (Mounted::Component(old_comp), View::Component(new_comp))
@@ -265,10 +248,7 @@ pub fn patch_dirty<Backend: Host, S: BuildHasher>(
                 .collect();
             Mounted::Div(node, props, children)
         }
-        other @ (Mounted::Text(..)
-        | Mounted::Wires(..)
-        | Mounted::Sprite(..)
-        | Mounted::Hole(..)) => other, // no nested instances to walk into
+        other @ (Mounted::Text(..) | Mounted::Wires(..) | Mounted::Hole(..)) => other, // no nested instances to walk into
     }
 }
 

@@ -1,7 +1,5 @@
 #![feature(coroutines)]
 
-mod gallery;
-mod mascot;
 mod names;
 mod screen;
 mod tree;
@@ -17,8 +15,6 @@ use agent_graph_core::graph::{self, Graph};
 use agent_graph_core::name;
 use agent_graph_core::node::{self, Count};
 use anyhow::{Context, Result, anyhow, bail};
-pub use gallery::show_mascots;
-pub use mascot::{Role, VARIATIONS};
 pub use screen::show;
 use serde_json::Value;
 

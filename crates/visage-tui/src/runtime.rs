@@ -115,8 +115,7 @@ pub fn render_frame(
 
 #[cfg(test)]
 mod tests {
-    use std::cell;
-    use std::rc::Rc;
+    use std::{cell, rc};
 
     use crate::component::{ComponentBox, Step};
     use crate::runtime::Runtime;
@@ -126,8 +125,8 @@ mod tests {
     use crate::tui::screen_buffer::ScreenBuffer;
     use crate::tui::tui_host::TuiHost;
     use crate::view::{
-        AlignItems, Animation, Border, DivProps, FlexDirection, Pixels, Position, Side, TextProps,
-        View, Wire,
+        AlignItems, Animation, Border, DivProps, FlexDirection, Position, Side, TextProps, View,
+        Wire,
     };
     fn counter(count: Signal<i32>) -> ComponentBox {
         Box::pin(
@@ -185,7 +184,7 @@ mod tests {
         );
     }
 
-    fn parent(renders: Rc<cell::RefCell<i32>>, child_count: Signal<i32>) -> ComponentBox {
+    fn parent(renders: rc::Rc<cell::RefCell<i32>>, child_count: Signal<i32>) -> ComponentBox {
         Box::pin(
             #[coroutine]
             static move || {
@@ -417,43 +416,6 @@ mod tests {
         let still = wire(&[(0, 0), (4, 0)], None);
         let outside = wire(&[(0, 5), (4, 5)], Some(Animation::Pulse));
         assert!(!frames(&[still, outside], (5, 2), &[0])[0].animated);
-    }
-
-    #[test]
-    fn a_sprite_shows_two_pixels_in_a_cell_and_one_frame_for_each_step() {
-        let frame = |top, bottom| {
-            let mut pixels = Pixels::new(2, 2);
-            pixels.set(0, 0, top);
-            pixels.set(0, 1, bottom);
-            pixels.set(2, 0, Color::Red);
-            pixels.set(0, -1, Color::Red);
-            pixels
-        };
-        let frames: Rc<[Pixels]> = Rc::from([
-            frame(Color::Red, Color::Blue),
-            frame(Color::Inherit, Color::Green),
-        ]);
-        let one: Rc<[Pixels]> = Rc::from([frame(Color::Red, Color::Inherit)]);
-        let shown = |sprite: &Rc<[Pixels]>, clock| {
-            let sprite = Rc::clone(sprite);
-            let component: ComponentBox = Box::pin(
-                #[coroutine]
-                static move || loop {
-                    yield Step::View(View::sprite(Rc::clone(&sprite)));
-                },
-            );
-            let mut app = Runtime::terminal(component);
-            app.set_clock(clock);
-            let mut layout = LayoutState::new();
-            let buffer = super::render_frame(&mut app, &mut layout, None, 2, 1).1;
-            let cell = (buffer.chars[0].clone(), buffer.fg[0], buffer.bg[0]);
-            assert_eq!(buffer.chars[1], " ", "an empty pixel is not drawn");
-            (cell, buffer.animated)
-        };
-        assert_eq!(shown(&frames, 0), (("▀".to_owned(), 1, 4), true));
-        assert_eq!(shown(&frames, 1), (("▄".to_owned(), 2, -1), true));
-        assert_eq!(shown(&frames, 2), shown(&frames, 0));
-        assert_eq!(shown(&one, 1), (("▀".to_owned(), 1, -1), false));
     }
 
     fn bar(side: Side) -> ComponentBox {

@@ -3,7 +3,7 @@
 
 use std::rc::Rc;
 
-use crate::view::{DivProps, Pixels, TextProps, Wire};
+use crate::view::{DivProps, TextProps, Wire};
 
 pub trait Host {
     /// An opaque handle to a node this `Host` owns.
@@ -12,12 +12,10 @@ pub trait Host {
     fn create_div(&mut self, props: &DivProps) -> Self::Node;
     fn create_text(&mut self, props: &TextProps, value: &str) -> Self::Node;
     fn create_wires(&mut self, wires: &Rc<[Wire]>) -> Self::Node;
-    fn create_sprite(&mut self, frames: &Rc<[Pixels]>) -> Self::Node;
     fn create_hole(&mut self) -> Self::Node;
 
     fn set_text(&mut self, node: Self::Node, props: &TextProps, value: &str);
     fn set_wires(&mut self, node: Self::Node, wires: &Rc<[Wire]>);
-    fn set_sprite(&mut self, node: Self::Node, frames: &Rc<[Pixels]>);
     fn set_div_props(&mut self, node: Self::Node, props: &DivProps);
 
     /// Inserts `node` into `parent`'s children, immediately before
