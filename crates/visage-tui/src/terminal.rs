@@ -94,7 +94,31 @@ fn size() -> io::Result<Size> {
 /// When stdin or stdout is not a terminal, or on an I/O error of it.
 pub fn run(
     component: impl FnOnce(Signal<Size>) -> ComponentBox,
+    on_event: impl FnMut(&Event, Size) -> ControlFlow<()>,
+) -> io::Result<()> {
+    show(component, on_event, None, || {})
+}
+
+/// As [`run`], and calls `on_tick` again and again, with the time `every` between two
+/// calls. It is the place to read new data and to put it in a signal.
+///
+/// # Errors
+///
+/// As [`run`].
+pub fn run_with_ticks(
+    component: impl FnOnce(Signal<Size>) -> ComponentBox,
+    on_event: impl FnMut(&Event, Size) -> ControlFlow<()>,
+    every: Duration,
+    on_tick: impl FnMut(),
+) -> io::Result<()> {
+    show(component, on_event, Some(every), on_tick)
+}
+
+fn show(
+    component: impl FnOnce(Signal<Size>) -> ComponentBox,
     mut on_event: impl FnMut(&Event, Size) -> ControlFlow<()>,
+    every: Option<Duration>,
+    mut on_tick: impl FnMut(),
 ) -> io::Result<()> {
     if !io::stdin().is_terminal() || !io::stdout().is_terminal() {
         return Err(io::Error::other("stdin and stdout must be a terminal"));
@@ -105,6 +129,7 @@ pub fn run(
     let mut layout = LayoutState::new();
     let mut shown = None;
     let start = Instant::now();
+    let mut next_tick = every.map(|every| start + every);
     loop {
         let clock = i32::try_from(start.elapsed().as_millis() / STEP.as_millis()).unwrap_or(0);
         runtime.set_clock(clock);
@@ -122,11 +147,22 @@ pub fn run(
             execute!(stdout, EndSynchronizedUpdate)?;
         }
         while !runtime.tick() && viewport.peek() == (width, height) {
-            // With no animation in view, this waits for an event and does no work.
-            if let Some(next_step) = next_step {
-                let left = next_step.saturating_duration_since(Instant::now());
-                if left.is_zero() || !event::poll(left)? {
-                    break;
+            if let (Some(every), Some(at)) = (every, next_tick)
+                && Instant::now() >= at
+            {
+                on_tick();
+                next_tick = Some(Instant::now() + every);
+                continue;
+            }
+            // With no animation in view and no ticks, this waits for an event and does
+            // no work.
+            if let Some(wake) = [next_step, next_tick].into_iter().flatten().min() {
+                let left = wake.saturating_duration_since(Instant::now());
+                if !event::poll(left)? {
+                    if next_step.is_some_and(|at| Instant::now() >= at) {
+                        break;
+                    }
+                    continue;
                 }
             }
             // Take every event that is ready before the next frame: a wheel sends
