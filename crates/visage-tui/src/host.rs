@@ -3,20 +3,20 @@
 
 use std::rc::Rc;
 
-use crate::view::{BoxProps, TextProps, Wire};
+use crate::view::{DivProps, TextProps, Wire};
 
 pub trait Host {
     /// An opaque handle to a node this `Host` owns.
     type Node: Copy + Eq;
 
-    fn create_box(&mut self, props: &BoxProps) -> Self::Node;
+    fn create_div(&mut self, props: &DivProps) -> Self::Node;
     fn create_text(&mut self, props: &TextProps, value: &str) -> Self::Node;
     fn create_wires(&mut self, wires: &Rc<[Wire]>) -> Self::Node;
     fn create_hole(&mut self) -> Self::Node;
 
     fn set_text(&mut self, node: Self::Node, props: &TextProps, value: &str);
     fn set_wires(&mut self, node: Self::Node, wires: &Rc<[Wire]>);
-    fn set_box_props(&mut self, node: Self::Node, props: &BoxProps);
+    fn set_div_props(&mut self, node: Self::Node, props: &DivProps);
 
     /// Inserts `node` into `parent`'s children, immediately before
     /// `before` (`None` appends).

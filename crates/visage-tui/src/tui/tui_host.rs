@@ -9,7 +9,7 @@ use crate::tui::arena::Arena;
 use crate::tui::node_id::NodeId;
 use crate::tui::tag::Tag;
 use crate::tui::tui_node::TuiNode;
-use crate::view::{BoxProps, TextProps, Wire};
+use crate::view::{DivProps, TextProps, Wire};
 
 #[derive(Clone, Debug)]
 pub struct TuiHost {
@@ -37,8 +37,8 @@ impl Default for TuiHost {
     }
 }
 
-pub(crate) fn apply_box_props(node: &mut TuiNode, props: &BoxProps) {
-    node.direction = props.direction;
+pub(crate) fn apply_div_props(node: &mut TuiNode, props: &DivProps) {
+    node.layout = props.layout;
     node.width = props.width.map_or(-1, i32::from);
     node.height = props.height.map_or(-1, i32::from);
     node.flex = props.flex;
@@ -50,16 +50,16 @@ pub(crate) fn apply_box_props(node: &mut TuiNode, props: &BoxProps) {
     node.border_fg = props.border_fg.packed();
     node.fg = props.fg.packed();
     node.bg = props.bg.packed();
-    node.at = props.at;
+    node.position = props.position;
     node.scroll = props.scroll;
 }
 
 impl Host for TuiHost {
     type Node = NodeId;
 
-    fn create_box(&mut self, props: &BoxProps) -> NodeId {
-        let id = self.arena.create(Tag::Box);
-        apply_box_props(self.arena.node_mut(id), props);
+    fn create_div(&mut self, props: &DivProps) -> NodeId {
+        let id = self.arena.create(Tag::Div);
+        apply_div_props(self.arena.node_mut(id), props);
         id
     }
 
@@ -91,8 +91,8 @@ impl Host for TuiHost {
         self.arena.node_mut(node).wires = Rc::clone(wires);
     }
 
-    fn set_box_props(&mut self, node: NodeId, props: &BoxProps) {
-        apply_box_props(self.arena.node_mut(node), props);
+    fn set_div_props(&mut self, node: NodeId, props: &DivProps) {
+        apply_div_props(self.arena.node_mut(node), props);
     }
 
     fn insert(&mut self, parent: NodeId, node: NodeId, before: Option<NodeId>) {

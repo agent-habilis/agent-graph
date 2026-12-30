@@ -9,10 +9,10 @@ mod tests {
     #[test]
     fn append_builds_order_front_to_back() {
         let mut arena = Arena::new();
-        let parent = arena.create(Tag::Box);
-        let first = arena.create(Tag::Box);
-        let second = arena.create(Tag::Box);
-        let third = arena.create(Tag::Box);
+        let parent = arena.create(Tag::Div);
+        let first = arena.create(Tag::Div);
+        let second = arena.create(Tag::Div);
+        let third = arena.create(Tag::Div);
         arena.append(parent, first);
         arena.append(parent, second);
         arena.append(parent, third);
@@ -32,10 +32,10 @@ mod tests {
     #[test]
     fn insert_before_splices_into_the_middle() {
         let mut arena = Arena::new();
-        let parent = arena.create(Tag::Box);
-        let first = arena.create(Tag::Box);
-        let second = arena.create(Tag::Box);
-        let third = arena.create(Tag::Box);
+        let parent = arena.create(Tag::Div);
+        let first = arena.create(Tag::Div);
+        let second = arena.create(Tag::Div);
+        let third = arena.create(Tag::Div);
         arena.append(parent, first);
         arena.append(parent, third);
         arena.insert_before(parent, second, Some(third));
@@ -50,10 +50,10 @@ mod tests {
     #[test]
     fn detach_removes_from_the_middle_and_relinks_neighbors() {
         let mut arena = Arena::new();
-        let parent = arena.create(Tag::Box);
-        let first = arena.create(Tag::Box);
-        let second = arena.create(Tag::Box);
-        let third = arena.create(Tag::Box);
+        let parent = arena.create(Tag::Div);
+        let first = arena.create(Tag::Div);
+        let second = arena.create(Tag::Div);
+        let third = arena.create(Tag::Div);
         arena.append(parent, first);
         arena.append(parent, second);
         arena.append(parent, third);
@@ -79,9 +79,9 @@ mod tests {
     #[test]
     fn insert_before_doubles_as_a_move() {
         let mut arena = Arena::new();
-        let parent = arena.create(Tag::Box);
-        let first = arena.create(Tag::Box);
-        let second = arena.create(Tag::Box);
+        let parent = arena.create(Tag::Div);
+        let first = arena.create(Tag::Div);
+        let second = arena.create(Tag::Div);
         arena.append(parent, first);
         arena.append(parent, second);
         // Move `a` to the end.
@@ -97,9 +97,9 @@ mod tests {
     #[test]
     fn before_self_is_a_no_op() {
         let mut arena = Arena::new();
-        let parent = arena.create(Tag::Box);
-        let first = arena.create(Tag::Box);
-        let second = arena.create(Tag::Box);
+        let parent = arena.create(Tag::Div);
+        let first = arena.create(Tag::Div);
+        let second = arena.create(Tag::Div);
         arena.append(parent, first);
         arena.append(parent, second);
         arena.insert_before(parent, first, Some(first));
@@ -114,9 +114,9 @@ mod tests {
     #[test]
     fn clear_children_orphans_everyone_without_freeing_slots() {
         let mut arena = Arena::new();
-        let parent = arena.create(Tag::Box);
-        let first = arena.create(Tag::Box);
-        let second = arena.create(Tag::Box);
+        let parent = arena.create(Tag::Div);
+        let first = arena.create(Tag::Div);
+        let second = arena.create(Tag::Div);
         arena.append(parent, first);
         arena.append(parent, second);
         arena.clear_children(parent);

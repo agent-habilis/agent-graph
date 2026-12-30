@@ -10,7 +10,7 @@ use crate::tui::tag::Tag;
 use crate::tui::tui_node::TuiNode;
 use crate::tui::width::{string_width, wrap_text};
 use crate::tui::wrap::Wrap;
-use crate::view::{Align, Border, Direction, Justify};
+use crate::view::{Align, Border, Justify, Layout, Position, Side};
 
 pub(crate) fn frame_of(node: &TuiNode) -> i32 {
     i32::from(node.border != Border::None)
@@ -85,7 +85,7 @@ pub(crate) fn measure_text(arena: &mut Arena, id: NodeId, avail_w: i32, avail_h:
 }
 
 pub(crate) fn measure_box(arena: &mut Arena, epoch: i64, id: NodeId, avail_w: i32, avail_h: i32) {
-    let (own_w, own_h, frame, pad_h, pad_v, direction, gap, children) = {
+    let (own_w, own_h, frame, pad_h, pad_v, layout, gap, children) = {
         let node = arena.get(id);
         let frame = frame_of(node);
         let children: Vec<_> = arena.children(id).collect();
@@ -95,7 +95,7 @@ pub(crate) fn measure_box(arena: &mut Arena, epoch: i64, id: NodeId, avail_w: i3
             frame,
             2 * frame + i32::from(node.padding.left) + i32::from(node.padding.right),
             2 * frame + i32::from(node.padding.top) + i32::from(node.padding.bottom),
-            node.direction,
+            node.layout,
             i32::from(node.gap),
             children,
         )
@@ -104,7 +104,7 @@ pub(crate) fn measure_box(arena: &mut Arena, epoch: i64, id: NodeId, avail_w: i3
     let inner_w = ((if own_w >= 0 { own_w } else { avail_w }) - pad_h).max(0);
     let inner_h = ((if own_h >= 0 { own_h } else { avail_h }) - pad_v).max(0);
 
-    let row = direction == Direction::Row;
+    let row = layout == Layout::Row;
     let mut main = 0;
     let mut cross = 0;
     let mut count = 0i32;
@@ -189,7 +189,7 @@ pub(crate) fn arrange(
     );
 }
 
-/// A child with `at`, wires, or a child that is not shown.
+/// A child with a position of its own, wires, or a child that is not shown.
 fn arrange_out_of_flow(
     arena: &mut Arena,
     epoch: i64,
@@ -199,21 +199,32 @@ fn arrange_out_of_flow(
     cw: i32,
     ch: i32,
 ) {
-    let (tag, at, visible) = {
+    let (tag, position, visible) = {
         let node = arena.get(child);
-        (node.tag, node.at, node.visible)
+        (node.tag, node.position, node.visible)
     };
-    if let (Some((x, y)), true) = (at, visible) {
-        measure(arena, epoch, child, cw, ch);
-        let (width, height) = {
+    let (screen_width, screen_height) = arena.screen;
+    match position {
+        Position::At(x, y) if visible => {
+            measure(arena, epoch, child, cw, ch);
             let node = arena.get(child);
-            (node.mw, node.mh)
-        };
-        arrange(arena, epoch, child, cx + x, cy + y, width, height);
-    } else {
-        let node = arena.node_mut(child);
-        (node.lx, node.ly) = (cx, cy);
-        (node.lw, node.lh) = if tag == Tag::Wires { (cw, ch) } else { (0, 0) };
+            let (width, height) = (node.mw, node.mh);
+            arrange(arena, epoch, child, cx + x, cy + y, width, height);
+        }
+        Position::Fixed(side) if visible => {
+            measure(arena, epoch, child, screen_width, screen_height);
+            let height = arena.get(child).mh;
+            let top = match side {
+                Side::Top => 0,
+                Side::Bottom => screen_height - height,
+            };
+            arrange(arena, epoch, child, 0, top, screen_width, height);
+        }
+        Position::At(..) | Position::Fixed(_) | Position::Flow => {
+            let node = arena.node_mut(child);
+            (node.lx, node.ly) = (cx, cy);
+            (node.lw, node.lh) = if tag == Tag::Wires { (cw, ch) } else { (0, 0) };
+        }
     }
 }
 
@@ -241,16 +252,11 @@ pub(crate) fn arrange_children(
         return;
     }
 
-    let (direction, gap, justify, align) = {
+    let (layout, gap, justify, align) = {
         let node = arena.get(node_id);
-        (
-            node.direction,
-            i32::from(node.gap),
-            node.justify,
-            node.align,
-        )
+        (node.layout, i32::from(node.gap), node.justify, node.align)
     };
-    let row = direction == Direction::Row;
+    let row = layout == Layout::Row;
     let avail_main = if row { cw } else { ch };
     let avail_cross = if row { ch } else { cw };
 
@@ -387,16 +393,16 @@ mod tests {
     use crate::tui::tag::Tag;
     use crate::view;
     use crate::view::Border;
-    use crate::view::{Direction, Justify};
+    use crate::view::{Justify, Layout};
     #[test]
     fn a_row_of_two_fixed_children_places_them_side_by_side() {
         let mut arena = Arena::new();
-        let root = arena.create(Tag::Box);
-        arena.node_mut(root).direction = Direction::Row;
-        let first = arena.create(Tag::Box);
+        let root = arena.create(Tag::Div);
+        arena.node_mut(root).layout = Layout::Row;
+        let first = arena.create(Tag::Div);
         arena.node_mut(first).width = 5;
         arena.node_mut(first).height = 3;
-        let second = arena.create(Tag::Box);
+        let second = arena.create(Tag::Div);
         arena.node_mut(second).width = 7;
         arena.node_mut(second).height = 3;
         arena.append(root, first);
@@ -419,11 +425,11 @@ mod tests {
     #[test]
     fn one_flexed_child_absorbs_the_leftover_space() {
         let mut arena = Arena::new();
-        let root = arena.create(Tag::Box);
-        arena.node_mut(root).direction = Direction::Row;
-        let fixed = arena.create(Tag::Box);
+        let root = arena.create(Tag::Div);
+        arena.node_mut(root).layout = Layout::Row;
+        let fixed = arena.create(Tag::Div);
         arena.node_mut(fixed).width = 10;
-        let flexed = arena.create(Tag::Box);
+        let flexed = arena.create(Tag::Div);
         arena.node_mut(flexed).flex = 1;
         arena.append(root, fixed);
         arena.append(root, flexed);
@@ -441,13 +447,13 @@ mod tests {
     #[test]
     fn justify_end_pushes_children_to_the_far_edge() {
         let mut arena = Arena::new();
-        let root = arena.create(Tag::Box);
+        let root = arena.create(Tag::Div);
         {
             let node = arena.node_mut(root);
-            node.direction = Direction::Row;
+            node.layout = Layout::Row;
             node.justify = Justify::End;
         }
-        let first = arena.create(Tag::Box);
+        let first = arena.create(Tag::Div);
         arena.node_mut(first).width = 4;
         arena.append(root, first);
 
@@ -463,13 +469,13 @@ mod tests {
     #[test]
     fn padding_and_border_shrink_the_content_box() {
         let mut arena = Arena::new();
-        let root = arena.create(Tag::Box);
+        let root = arena.create(Tag::Div);
         {
             let node = arena.node_mut(root);
             node.border = Border::Single;
             node.padding = view::Padding::all(1);
         }
-        let child = arena.create(Tag::Box);
+        let child = arena.create(Tag::Div);
         arena.node_mut(child).flex = 1;
         arena.append(root, child);
 
@@ -491,10 +497,10 @@ mod tests {
     #[test]
     fn a_hole_child_is_skipped_and_occupies_nothing() {
         let mut arena = Arena::new();
-        let root = arena.create(Tag::Box);
-        arena.node_mut(root).direction = Direction::Row;
+        let root = arena.create(Tag::Div);
+        arena.node_mut(root).layout = Layout::Row;
         let hole = arena.create(Tag::Hole);
-        let first = arena.create(Tag::Box);
+        let first = arena.create(Tag::Div);
         arena.node_mut(first).width = 5;
         arena.append(root, hole);
         arena.append(root, first);

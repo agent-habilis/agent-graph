@@ -6,10 +6,13 @@ use std::rc::Rc;
 
 use crate::component::ComponentBox;
 use crate::style::{Attrs, Color};
+/// How a div puts its children.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum Direction {
+pub enum Layout {
+    /// Children go below each other.
     #[default]
     Column,
+    /// Children go side by side.
     Row,
 }
 
@@ -62,12 +65,33 @@ impl Padding {
     }
 }
 
-/// A `box` node's props. `width`/`height` of `None` means "auto" (sized
-/// from content, per `visage-tui`'s `-1` sentinel); `Some(n)` is an
-/// absolute cell count.
+/// Where a div goes.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Position {
+    /// After the sibling before it, as the `layout` of the parent says.
+    #[default]
+    Flow,
+    /// Out of the flow, at this `(x, y)` from the top-left cell of the parent's
+    /// content. It moves with the scroll of the parent.
+    At(i32, i32),
+    /// Out of the flow, at one side of the screen, as wide as the screen. It does
+    /// not scroll, and it covers what is under it, as `position: fixed` in CSS. The
+    /// content does not make room for it: give that a padding.
+    Fixed(Side),
+}
+
+/// A side of the screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Side {
+    Top,
+    Bottom,
+}
+
+/// The props of a div: a box that holds any views, also components. `width` and
+/// `height` are in cells, and `None` takes the size of the content.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct BoxProps {
-    pub direction: Direction,
+pub struct DivProps {
+    pub layout: Layout,
     pub width: Option<u16>,
     pub height: Option<u16>,
     /// 0 = does not grow/shrink to fill leftover space.
@@ -83,9 +107,7 @@ pub struct BoxProps {
     pub fg: Color,
     /// Fills the box, with its border.
     pub bg: Color,
-    /// Takes the box out of the flow, and puts it at this `(x, y)` from the
-    /// top-left cell of its parent's content.
-    pub at: Option<(i32, i32)>,
+    pub position: Position,
     /// Moves the children by `(-x, -y)` cells. The box clips them, so this is
     /// all that scrolling is.
     pub scroll: (i32, i32),
@@ -151,11 +173,11 @@ pub enum Animation {
 /// whole (`Component` owns a one-shot builder closure, consumed exactly
 /// once when it's actually mounted) — nothing in this crate needs to
 /// clone a whole `View`; `patch()` takes one by reference and clones only
-/// `Text`/`Box`'s own inner fields (`Rc<str>`, `BoxProps`) where needed.
+/// `Text`/`Box`'s own inner fields (`Rc<str>`, `DivProps`) where needed.
 #[derive(Debug)]
 pub enum View {
     Text(TextProps, Rc<str>),
-    Box(BoxProps, Vec<View>),
+    Div(DivProps, Vec<View>),
     /// Lines between points, under the siblings that come after it. Takes no
     /// room in the flow. Where lines meet they join: `┴`, `┬`, `┼`.
     Wires(Rc<[Wire]>),
@@ -189,8 +211,8 @@ impl View {
     }
 
     #[must_use]
-    pub fn boxed(props: BoxProps, children: Vec<View>) -> Self {
-        View::Box(props, children)
+    pub fn div(props: DivProps, children: Vec<View>) -> Self {
+        View::Div(props, children)
     }
 
     /// Produces a nested component: `component_fn` is a plain function

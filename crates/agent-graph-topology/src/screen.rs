@@ -8,9 +8,10 @@ use std::rc::Rc;
 use visage_tui::terminal::{
     self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
 };
-use visage_tui::view::{Align, Border, Justify};
+use visage_tui::view::{self, Align, Border, Justify, Padding};
 use visage_tui::{
-    Animation, Attrs, BoxProps, Color, ComponentBox, Signal, Step, TextProps, View, Wire,
+    Animation, Attrs, Color, ComponentBox, DivProps, Position, Side, Signal, Step, TextProps, View,
+    Wire,
 };
 
 use crate::names::Names;
@@ -18,13 +19,17 @@ use crate::tree::{Edge, Gaps, Layout, NODE_HEIGHT, Node, Tree};
 
 /// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
+const TITLE: &str = " agent-graph topology";
 /// The first one that fits in the window is shown.
 const HELP: [&str; 3] = [
     " q: quit   Home: root   scroll: drag, wheel, j/k, PgUp/PgDn",
     " q: quit   j/k, wheel: scroll",
     " q: quit",
 ];
-const HELP_HEIGHT: i32 = 1;
+/// The rows of the header, and of the footer.
+const BAR_HEIGHT: u16 = 1;
+/// The columns of ` 100% `, at the right of the footer.
+const PROGRESS_WIDTH: i32 = 6;
 /// The rows of one key press or one wheel step.
 const STEP: i32 = 3;
 
@@ -84,6 +89,12 @@ impl Camera {
         (x, y)
     }
 
+    /// How far down the window is, in percent. `None` when all of the tree is visible.
+    fn progress(&self, size: Size) -> Option<i32> {
+        let hidden = self.layout.get().height - window(size).1;
+        (hidden > 0).then(|| self.offset(size).1 * 100 / hidden)
+    }
+
     /// Makes the layout for a new size, and keeps the first node of the window
     /// where it is.
     fn resize(&self, size: Size) {
@@ -136,14 +147,14 @@ fn gaps(size: Size) -> Gaps {
 }
 
 fn help(size: Size) -> &'static str {
-    let width = usize::try_from(size.0).unwrap_or(0);
+    let width = usize::try_from(size.0 - PROGRESS_WIDTH).unwrap_or(0);
     let fits = HELP.into_iter().find(|text| text.len() <= width);
     fits.unwrap_or("")
 }
 
-/// The part of the terminal that shows the tree.
+/// The part of the terminal that shows the tree: between the header and the footer.
 fn window(size: Size) -> Size {
-    (size.0, (size.1 - HELP_HEIGHT).max(0))
+    (size.0, (size.1 - 2 * i32::from(BAR_HEIGHT)).max(0))
 }
 
 fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
@@ -151,26 +162,86 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
         #[coroutine]
         static move || {
             loop {
-                let window = BoxProps {
+                let page = DivProps {
+                    flex: 1,
+                    padding: Padding {
+                        top: BAR_HEIGHT,
+                        bottom: BAR_HEIGHT,
+                        ..Padding::default()
+                    },
+                    ..DivProps::default()
+                };
+                let window = DivProps {
                     flex: 1,
                     scroll: camera.offset(size.get()),
-                    ..BoxProps::default()
+                    ..DivProps::default()
                 };
-                let help_look = TextProps {
-                    attrs: Attrs::DIM,
+                // Each one is a component, so a scroll does not render the tree and
+                // the header again.
+                let tree = View::component(canvas, camera.layout.clone());
+                yield Step::View(View::div(
+                    page,
+                    vec![
+                        View::component(header, (camera.layout.clone(), size.clone())),
+                        View::div(window, vec![tree]),
+                        View::component(footer, (camera.clone(), size.clone())),
+                    ],
+                ));
+            }
+        },
+    )
+}
+
+/// A row at one side of the screen that is always visible, with a text at each end.
+fn bar(side: Side, left: View, right: View) -> View {
+    let props = DivProps {
+        position: Position::Fixed(side),
+        layout: view::Layout::Row,
+        justify: Justify::Between,
+        height: Some(BAR_HEIGHT),
+        fg: Color::Black,
+        bg: Color::White,
+        ..DivProps::default()
+    };
+    View::div(props, vec![left, right])
+}
+
+fn header((layout, size): (Signal<Rc<Layout>>, Signal<Size>)) -> ComponentBox {
+    Box::pin(
+        #[coroutine]
+        static move || {
+            loop {
+                let title = TextProps {
+                    attrs: Attrs::BOLD,
                     ..TextProps::default()
                 };
-                // Its own component, so a scroll does not render it again.
-                let tree = View::component(canvas, camera.layout.clone());
-                yield Step::View(View::boxed(
-                    BoxProps {
-                        flex: 1,
-                        ..BoxProps::default()
-                    },
-                    vec![
-                        View::boxed(window, vec![tree]),
-                        View::styled_text(help_look, help(size.get())),
-                    ],
+                let mut count = format!(" {} nodes ", layout.get().nodes.len());
+                if TITLE.len() + count.len() > usize::try_from(size.get().0).unwrap_or(0) {
+                    count.clear();
+                }
+                yield Step::View(bar(
+                    Side::Top,
+                    View::styled_text(title, TITLE),
+                    View::text(&count),
+                ));
+            }
+        },
+    )
+}
+
+fn footer((camera, size): (Camera, Signal<Size>)) -> ComponentBox {
+    Box::pin(
+        #[coroutine]
+        static move || {
+            loop {
+                let size = size.get();
+                let progress = camera
+                    .progress(size)
+                    .map_or_else(String::new, |percent| format!("{percent}% "));
+                yield Step::View(bar(
+                    Side::Bottom,
+                    View::text(help(size)),
+                    View::text(&progress),
                 ));
             }
         },
@@ -183,15 +254,15 @@ fn canvas(layout: Signal<Rc<Layout>>) -> ComponentBox {
         static move || {
             loop {
                 let layout = layout.get();
-                let props = BoxProps {
-                    at: Some((0, 0)),
+                let props = DivProps {
+                    position: Position::At(0, 0),
                     width: u16::try_from(layout.width).ok(),
                     height: u16::try_from(layout.height).ok(),
-                    ..BoxProps::default()
+                    ..DivProps::default()
                 };
                 let mut children = vec![View::wires(layout.edges.iter().map(wire).collect())];
                 children.extend(layout.nodes.iter().map(square));
-                yield Step::View(View::boxed(props, children));
+                yield Step::View(View::div(props, children));
             }
         },
     )
@@ -272,8 +343,8 @@ fn wire(edge: &Edge) -> Wire {
 
 fn square(node: &Node) -> View {
     let look = &LOOKS[node.level % LOOKS.len()];
-    let props = BoxProps {
-        at: Some((node.x, node.y)),
+    let props = DivProps {
+        position: Position::At(node.x, node.y),
         width: u16::try_from(node.width).ok(),
         height: Some(NODE_HEIGHT),
         border: Border::Single,
@@ -281,14 +352,14 @@ fn square(node: &Node) -> View {
         bg: look.fill,
         align: Align::Center,
         justify: Justify::Center,
-        ..BoxProps::default()
+        ..DivProps::default()
     };
     let text = TextProps {
         fg: look.text,
         attrs: look.attrs,
         ..TextProps::default()
     };
-    View::boxed(props, vec![View::styled_text(text, &node.name)])
+    View::div(props, vec![View::styled_text(text, &node.name)])
 }
 
 fn on_event(camera: &Camera, event: &Event, size: Size) -> ControlFlow<()> {
@@ -374,8 +445,9 @@ mod tests {
 
     #[test]
     fn a_small_tree_is_in_the_middle_of_the_window() {
-        let shown = rows(&camera(2, (35, 12)), (35, 12));
+        let shown = rows(&camera(2, (35, 13)), (35, 13));
         let expected = [
+            " agent-graph topology      3 nodes",
             "",
             "          ┌─────────────┐",
             "          │   node-1    │",
@@ -392,8 +464,9 @@ mod tests {
 
     #[test]
     fn a_line_that_is_too_wide_continues_below_on_a_trunk() {
-        let shown = rows(&camera(2, (17, 15)), (17, 15));
+        let shown = rows(&camera(2, (17, 16)), (17, 16));
         let expected = [
+            " agent-graph top…",
             "  ┌─────────────┐",
             "  │   node-1    │",
             "  └─────────────┘",
@@ -416,7 +489,7 @@ mod tests {
     fn home_goes_back_to_the_root() {
         let camera = camera(6, SIZE);
         let first = rows(&camera, SIZE);
-        assert!(first[1].contains("node-1"), "{first:?}");
+        assert!(first[2].contains("node-1"), "{first:?}");
         for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::Char('j')] {
             assert!(press(&camera, code).is_continue());
             assert_ne!(rows(&camera, SIZE), first);
@@ -431,7 +504,7 @@ mod tests {
         for _ in 0..500 {
             let _ = press(&camera, KeyCode::Down);
         }
-        let end = camera.layout.peek().height - 11;
+        let end = camera.layout.peek().height - 10;
         assert_eq!(camera.offset(SIZE).1, end);
         let _ = press(&camera, KeyCode::Up);
         assert_eq!(camera.offset(SIZE).1, end - 3);
@@ -480,25 +553,43 @@ mod tests {
         let (index, row) = (20, 4);
         camera.top.set(camera.layout.peek().nodes[index].y - row);
         let name = format!("node-{}", index + 1);
-        assert!(rows(&camera, SIZE)[5].contains(&name));
+        assert!(rows(&camera, SIZE)[6].contains(&name));
         for width in [120, 60, 30] {
             let _ = on_event(&camera, &Event::Resize(0, 0), (width, 12));
             assert!(camera.layout.peek().width <= width);
-            assert!(rows(&camera, (width, 12))[5].contains(&name), "{width}");
+            assert!(rows(&camera, (width, 12))[6].contains(&name), "{width}");
         }
     }
 
     #[test]
     fn a_small_window_has_tight_gaps_and_a_short_help() {
         let wide = camera(2, (80, 40));
-        assert_eq!(rows(&wide, (80, 40))[39].trim(), HELP[0].trim());
+        assert_eq!(rows(&wide, (80, 40))[39], HELP[0]);
         let tight = [(59, 40), (80, 29)];
         for size in tight {
             let height = camera(2, size).layout.peek().height;
             assert!(height < wide.layout.peek().height, "{size:?}");
         }
-        assert_eq!(rows(&wide, (40, 12))[11].trim(), HELP[1].trim());
-        assert_eq!(rows(&wide, (20, 12))[11].trim(), HELP[2].trim());
+        assert!(rows(&wide, (40, 12))[11].starts_with(HELP[1]));
+        assert!(rows(&wide, (20, 12))[11].starts_with(HELP[2]));
+    }
+
+    #[test]
+    fn the_header_and_the_footer_stay_during_a_scroll() {
+        let camera = camera(6, SIZE);
+        let first = rows(&camera, SIZE);
+        assert_eq!(first[0], " agent-graph topology          63 nodes");
+        assert!(first[11].ends_with(" 0%"), "{first:?}");
+        for _ in 0..500 {
+            let _ = press(&camera, KeyCode::Down);
+        }
+        let last = rows(&camera, SIZE);
+        assert_eq!(last[0], first[0]);
+        assert!(last[11].starts_with(HELP[1]) && last[11].ends_with(" 100%"));
+        assert!(
+            last[10].contains("┘"),
+            "the last row of the tree is not covered"
+        );
     }
 
     #[test]

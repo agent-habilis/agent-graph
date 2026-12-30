@@ -20,6 +20,7 @@ impl LayoutState {
 
     pub fn layout(&mut self, arena: &mut Arena, root: NodeId, width: i32, height: i32) {
         self.epoch += 1;
+        arena.screen = (width, height);
         layout::arrange(arena, self.epoch, root, 0, 0, width, height);
     }
 }

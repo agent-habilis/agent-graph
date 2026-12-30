@@ -124,14 +124,16 @@ mod tests {
     use crate::tui::layout_state::LayoutState;
     use crate::tui::screen_buffer::ScreenBuffer;
     use crate::tui::tui_host::TuiHost;
-    use crate::view::{Align, Animation, Border, BoxProps, Direction, TextProps, View, Wire};
+    use crate::view::{
+        Align, Animation, Border, DivProps, Layout, Position, Side, TextProps, View, Wire,
+    };
     fn counter(count: Signal<i32>) -> ComponentBox {
         Box::pin(
             #[coroutine]
             static move || {
                 loop {
                     let text = View::text(&format!("count is {}", count.get()));
-                    yield Step::View(View::boxed(BoxProps::default(), vec![text]));
+                    yield Step::View(View::div(DivProps::default(), vec![text]));
                 }
             },
         )
@@ -188,7 +190,7 @@ mod tests {
                 loop {
                     *renders.borrow_mut() += 1;
                     let nested = View::component(child_component, child_count.clone());
-                    yield Step::View(View::boxed(BoxProps::default(), vec![nested]));
+                    yield Step::View(View::div(DivProps::default(), vec![nested]));
                 }
             },
         )
@@ -263,20 +265,20 @@ mod tests {
     #[test]
     fn wires_join_where_they_meet_and_stay_under_later_siblings() {
         let view = || {
-            View::boxed(
-                BoxProps {
+            View::div(
+                DivProps {
                     flex: 1,
-                    ..BoxProps::default()
+                    ..DivProps::default()
                 },
                 vec![
                     View::wires(vec![
                         wire(&[(4, 0), (4, 1), (0, 1), (0, 2)], None),
                         wire(&[(4, 0), (4, 1), (8, 1), (8, 2)], None),
                     ]),
-                    View::boxed(
-                        BoxProps {
-                            at: Some((7, 2)),
-                            ..BoxProps::default()
+                    View::div(
+                        DivProps {
+                            position: Position::At(7, 2),
+                            ..DivProps::default()
                         },
                         vec![View::text("end")],
                     ),
@@ -302,11 +304,11 @@ mod tests {
         let mut app = Runtime::terminal(Box::pin(
             #[coroutine]
             static move || {
-                let props = BoxProps {
+                let props = DivProps {
                     flex: 1,
-                    ..BoxProps::default()
+                    ..DivProps::default()
                 };
-                yield Step::View(View::boxed(props, vec![View::wires(view_wires)]));
+                yield Step::View(View::div(props, vec![View::wires(view_wires)]));
             },
         ));
         let mut layout = LayoutState::new();
@@ -415,31 +417,69 @@ mod tests {
         assert!(!frames(&[still, outside], (5, 2), &[0])[0].animated);
     }
 
+    fn bar(side: Side) -> ComponentBox {
+        Box::pin(
+            #[coroutine]
+            static move || {
+                let props = DivProps {
+                    position: Position::Fixed(side),
+                    ..DivProps::default()
+                };
+                let text = if side == Side::Top { "top" } else { "end" };
+                yield Step::View(View::div(props, vec![View::text(text)]));
+            },
+        )
+    }
+
+    #[test]
+    fn a_fixed_component_does_not_scroll_and_covers_the_content() {
+        // Deep in a div that scrolls and is smaller than the screen.
+        let view = || {
+            let mut children: Vec<View> = ["aaaaa", "bbbbb", "ccccc", "ddddd", "eeeee"]
+                .map(View::text)
+                .into();
+            children.insert(0, View::component(bar, Side::Bottom));
+            children.push(View::component(bar, Side::Top));
+            let window = DivProps {
+                width: Some(5),
+                height: Some(4),
+                scroll: (0, 1),
+                ..DivProps::default()
+            };
+            View::div(DivProps::default(), vec![View::div(window, children)])
+        };
+        assert_eq!(screen(view, 8, 4), ["top", "ccccc", "ddddd", "end"]);
+        assert_eq!(
+            screen(view, 8, 6),
+            ["top", "ccccc", "ddddd", "eeeee", "", "end"]
+        );
+    }
+
     #[test]
     fn scroll_moves_the_children_and_the_box_clips_them() {
         let view = || {
-            let content = View::boxed(
-                BoxProps {
-                    at: Some((0, 0)),
+            let content = View::div(
+                DivProps {
+                    position: Position::At(0, 0),
                     width: Some(8),
                     height: Some(4),
                     border: Border::Single,
-                    ..BoxProps::default()
+                    ..DivProps::default()
                 },
                 vec![View::text("abcdef"), View::text("ghijkl")],
             );
-            let window = BoxProps {
+            let window = DivProps {
                 width: Some(5),
                 height: Some(3),
                 scroll: (2, 1),
-                ..BoxProps::default()
+                ..DivProps::default()
             };
-            View::boxed(
-                BoxProps {
+            View::div(
+                DivProps {
                     align: Align::Start,
-                    ..BoxProps::default()
+                    ..DivProps::default()
                 },
-                vec![View::boxed(window, vec![content])],
+                vec![View::div(window, vec![content])],
             )
         };
         assert_eq!(screen(view, 9, 4), ["bcdef", "hijkl", "─────", ""]);
@@ -462,19 +502,19 @@ mod tests {
                         attrs: Attrs::BOLD | Attrs::UNDERLINE,
                         ..TextProps::default()
                     };
-                    let square = BoxProps {
+                    let square = DivProps {
                         border: Border::Single,
                         border_fg: Color::Red,
                         fg: Color::Green,
                         bg: Color::BrightWhite,
-                        ..BoxProps::default()
+                        ..DivProps::default()
                     };
-                    yield Step::View(View::boxed(
+                    yield Step::View(View::div(
                         square,
-                        vec![View::boxed(
-                            BoxProps {
-                                direction: Direction::Row,
-                                ..BoxProps::default()
+                        vec![View::div(
+                            DivProps {
+                                layout: Layout::Row,
+                                ..DivProps::default()
                             },
                             vec![View::styled_text(text, "ab"), View::text("cd")],
                         )],

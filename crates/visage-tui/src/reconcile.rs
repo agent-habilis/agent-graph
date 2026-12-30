@@ -21,7 +21,7 @@ use crate::view::{ComponentView, View};
 pub(crate) fn node_of<Handle: Copy>(mounted: &Mounted<Handle>) -> Handle {
     match mounted {
         Mounted::Text(node, _, _)
-        | Mounted::Box(node, _, _)
+        | Mounted::Div(node, _, _)
         | Mounted::Wires(node, _)
         | Mounted::Hole(node) => *node,
         Mounted::Component(mount) => node_of(&mount.child),
@@ -41,14 +41,14 @@ pub fn mount<Backend: Host>(
             host.insert(parent, node, before);
             Mounted::Text(node, props, text)
         }
-        View::Box(props, children) => {
-            let node = host.create_box(&props);
+        View::Div(props, children) => {
+            let node = host.create_div(&props);
             host.insert(parent, node, before);
             let mounted_children = children
                 .into_iter()
                 .map(|child| mount(host, node, None, child))
                 .collect();
-            Mounted::Box(node, props, mounted_children)
+            Mounted::Div(node, props, mounted_children)
         }
         View::Wires(wires) => {
             let node = host.create_wires(&wires);
@@ -124,7 +124,7 @@ pub fn mount_root<Backend: Host>(
 pub fn unmount<Backend: Host>(host: &mut Backend, mounted: &Mounted<Backend::Node>) {
     match mounted {
         Mounted::Component(mount) => unmount(host, &mount.child),
-        Mounted::Text(..) | Mounted::Box(..) | Mounted::Wires(..) | Mounted::Hole(_) => {
+        Mounted::Text(..) | Mounted::Div(..) | Mounted::Wires(..) | Mounted::Hole(_) => {
             host.remove(node_of(mounted));
         }
     }
@@ -150,12 +150,12 @@ pub fn patch<Backend: Host>(
             }
             Mounted::Text(node, next_props, next_text)
         }
-        (Mounted::Box(node, prev_props, prev_children), View::Box(next_props, next_children)) => {
+        (Mounted::Div(node, prev_props, prev_children), View::Div(next_props, next_children)) => {
             if prev_props != next_props {
-                host.set_box_props(node, &next_props);
+                host.set_div_props(node, &next_props);
             }
             let children = patch_children(host, node, prev_children, next_children);
-            Mounted::Box(node, next_props, children)
+            Mounted::Div(node, next_props, children)
         }
         (Mounted::Wires(node, old_wires), View::Wires(wires)) => {
             if old_wires != wires {
@@ -241,12 +241,12 @@ pub fn patch_dirty<Backend: Host, S: BuildHasher>(
             comp.child = Box::new(patch_dirty(host, parent, old_child, dirty));
             Mounted::Component(comp)
         }
-        Mounted::Box(node, props, children) => {
+        Mounted::Div(node, props, children) => {
             let children = children
                 .into_iter()
                 .map(|child| patch_dirty(host, node, child, dirty))
                 .collect();
-            Mounted::Box(node, props, children)
+            Mounted::Div(node, props, children)
         }
         other @ (Mounted::Text(..) | Mounted::Wires(..) | Mounted::Hole(..)) => other, // no nested instances to walk into
     }
@@ -256,7 +256,7 @@ pub fn patch_dirty<Backend: Host, S: BuildHasher>(
 mod tests {
     use super::{Mounted, mount, patch};
     use crate::tui::tui_host::TuiHost;
-    use crate::view::{BoxProps, View};
+    use crate::view::{DivProps, View};
 
     #[test]
     fn mounting_a_text_view_creates_one_text_node() {
@@ -309,7 +309,7 @@ mod tests {
             &mut host,
             root,
             mounted,
-            View::boxed(BoxProps::default(), vec![]),
+            View::div(DivProps::default(), vec![]),
         );
         let box_node = host
             .arena
@@ -328,16 +328,16 @@ mod tests {
     fn a_shorter_child_list_unmounts_the_tail() {
         let mut host = TuiHost::new();
         let root = host.create_root();
-        let view = View::boxed(
-            BoxProps::default(),
+        let view = View::div(
+            DivProps::default(),
             vec![View::text("a"), View::text("b"), View::text("c")],
         );
         let mounted = mount(&mut host, root, None, view);
 
-        let view2 = View::boxed(BoxProps::default(), vec![View::text("a")]);
+        let view2 = View::div(DivProps::default(), vec![View::text("a")]);
         let mounted = patch(&mut host, root, mounted, view2);
 
-        let Mounted::Box(box_node, _, _) = &mounted else {
+        let Mounted::Div(box_node, _, _) = &mounted else {
             panic!("expected a box");
         };
         assert_eq!(
@@ -351,13 +351,13 @@ mod tests {
     fn a_longer_child_list_mounts_the_extra_tail() {
         let mut host = TuiHost::new();
         let root = host.create_root();
-        let view = View::boxed(BoxProps::default(), vec![View::text("a")]);
+        let view = View::div(DivProps::default(), vec![View::text("a")]);
         let mounted = mount(&mut host, root, None, view);
 
-        let view2 = View::boxed(BoxProps::default(), vec![View::text("a"), View::text("b")]);
+        let view2 = View::div(DivProps::default(), vec![View::text("a"), View::text("b")]);
         let mounted = patch(&mut host, root, mounted, view2);
 
-        let Mounted::Box(box_node, _, _) = &mounted else {
+        let Mounted::Div(box_node, _, _) = &mounted else {
             panic!("expected a box");
         };
         assert_eq!(
@@ -384,9 +384,9 @@ mod tests {
 
         let mut host = TuiHost::new();
         let root = host.create_root();
-        let view = View::boxed(BoxProps::default(), vec![View::component(|()| child(), ())]);
+        let view = View::div(DivProps::default(), vec![View::component(|()| child(), ())]);
         let mounted = mount(&mut host, root, None, view);
-        let Mounted::Box(box_node, _, _) = &mounted else {
+        let Mounted::Div(box_node, _, _) = &mounted else {
             panic!("expected a box");
         };
         assert_eq!(

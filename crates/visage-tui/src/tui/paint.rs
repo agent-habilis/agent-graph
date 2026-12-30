@@ -18,7 +18,7 @@ use crate::tui::text_align::TextAlign;
 use crate::tui::truncate::Truncate;
 use crate::tui::tui_node::TuiNode;
 use crate::tui::width::{char_width, graphemes, string_width, truncate as truncate_text};
-use crate::view::{Animation, Border, Wire};
+use crate::view::{Animation, Border, Position, Wire};
 
 /// Order is top-left, top-right, bottom-left, bottom-right, horizontal,
 /// vertical.
@@ -66,7 +66,16 @@ pub fn paint(buffer: &mut ScreenBuffer, arena: &Arena, root: NodeId) {
         right: buffer.width,
         bottom: buffer.height,
     };
-    paint_node(buffer, arena, root, clip, ROOT_STYLE);
+    let mut fixed = Vec::new();
+    paint_node(buffer, arena, root, clip, ROOT_STYLE, &mut fixed);
+    // Over all the rest, and not clipped by a parent. A fixed node can hold another.
+    let mut next = 0;
+    while let Some(&(node, style)) = fixed.get(next) {
+        next += 1;
+        let TuiNode { lx, ly, lw, lh, .. } = *arena.get(node);
+        fill(buffer, clip, lx, ly, lw, lh, style);
+        paint_node(buffer, arena, node, clip, style, &mut fixed);
+    }
 }
 
 pub(crate) fn paint_node(
@@ -75,6 +84,7 @@ pub(crate) fn paint_node(
     id: NodeId,
     clip: Clip,
     inherited: Style,
+    fixed: &mut Vec<(NodeId, Style)>,
 ) {
     let node = arena.get(id);
     if !node.visible || node.tag == Tag::Hole {
@@ -131,7 +141,11 @@ pub(crate) fn paint_node(
         },
     );
     for child in arena.children(id) {
-        paint_node(buffer, arena, child, child_clip, style);
+        if matches!(arena.get(child).position, Position::Fixed(_)) {
+            fixed.push((child, style));
+        } else {
+            paint_node(buffer, arena, child, child_clip, style, fixed);
+        }
     }
 }
 
@@ -479,7 +493,7 @@ mod tests {
     #[test]
     fn a_background_color_fills_the_whole_border_box() {
         let mut arena = Arena::new();
-        let root = arena.create(Tag::Box);
+        let root = arena.create(Tag::Div);
         {
             let n = arena.node_mut(root);
             n.bg = 1;

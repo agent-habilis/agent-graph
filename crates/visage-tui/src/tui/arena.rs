@@ -8,12 +8,14 @@ use crate::tui::tui_node::TuiNode;
 #[derive(Clone, Debug, Default)]
 pub struct Arena {
     pub(crate) nodes: Vec<TuiNode>,
+    /// The columns and rows of the screen, for fixed nodes.
+    pub(crate) screen: (i32, i32),
 }
 
 impl Arena {
     #[must_use]
     pub fn new() -> Self {
-        Self { nodes: Vec::new() }
+        Self::default()
     }
 
     /// # Panics

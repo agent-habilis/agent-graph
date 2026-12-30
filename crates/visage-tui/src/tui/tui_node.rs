@@ -6,7 +6,7 @@ use crate::tui::tag::Tag;
 use crate::tui::text_align::TextAlign;
 use crate::tui::truncate::Truncate;
 use crate::tui::wrap::Wrap;
-use crate::view::{Align, Border, Direction, Justify, Padding, Wire};
+use crate::view::{Align, Border, Justify, Layout, Padding, Position, Wire};
 
 #[derive(Debug, Clone)]
 pub struct TuiNode {
@@ -21,7 +21,7 @@ pub struct TuiNode {
     pub child_count: u32,
 
     // Box model.
-    pub direction: Direction,
+    pub layout: Layout,
     /// Absolute cells, or -1 for "auto".
     pub width: i32,
     pub height: i32,
@@ -34,7 +34,7 @@ pub struct TuiNode {
     pub border_fg: i32,
     pub title: Option<String>,
     pub visible: bool,
-    pub at: Option<(i32, i32)>,
+    pub position: Position,
     pub scroll: (i32, i32),
     pub wires: Rc<[Wire]>,
 
@@ -69,7 +69,9 @@ pub struct TuiNode {
 impl TuiNode {
     /// Takes part in the row or column of its parent.
     pub(crate) fn in_flow(&self) -> bool {
-        self.visible && self.at.is_none() && !matches!(self.tag, Tag::Hole | Tag::Wires)
+        self.visible
+            && self.position == Position::Flow
+            && !matches!(self.tag, Tag::Hole | Tag::Wires)
     }
 
     pub(crate) fn new(tag: Tag) -> Self {
@@ -81,7 +83,7 @@ impl TuiNode {
             first_child: None,
             last_child: None,
             child_count: 0,
-            direction: Direction::Column,
+            layout: Layout::Column,
             width: -1,
             height: -1,
             flex: 0,
@@ -93,7 +95,7 @@ impl TuiNode {
             border_fg: DEFAULT_COLOR,
             title: None,
             visible: true,
-            at: None,
+            position: Position::Flow,
             scroll: (0, 0),
             wires: Rc::from([]),
             fg: DEFAULT_COLOR,
