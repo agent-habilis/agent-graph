@@ -19,6 +19,10 @@ use crate::tree::{Edge, Gaps, Layout, NODE_HEIGHT, Node, Tree};
 /// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
 const TITLE: &str = " agent-graph topology";
+// Made up, until the screen shows a real graph.
+const GRAPH: &str = "code-review";
+const GOSSIP: &str = "misty-harbor";
+const OPEN_NODES: usize = 1;
 /// The first one that fits in the window is shown.
 const HELP: [&str; 3] = [
     " q: quit   Home: root   scroll: drag, wheel, j/k, PgUp/PgDn",
@@ -205,6 +209,27 @@ fn bar(side: Side, left: View, right: View) -> View {
     View::div(props, vec![left, right])
 }
 
+/// The two ends of the header: the first pair that fits in the width. The gossip is
+/// the first part to go, and the title is the last.
+fn header_texts(total: usize, width: i32) -> (String, String) {
+    let filled = total.saturating_sub(OPEN_NODES);
+    let named = format!("{TITLE} · {GRAPH}");
+    let pairs = [
+        (
+            named.clone(),
+            format!(" {filled}/{total} nodes · {GOSSIP} "),
+        ),
+        (named.clone(), format!(" {filled}/{total} nodes ")),
+        (named, format!(" {filled}/{total} ")),
+        (TITLE.to_owned(), format!(" {filled}/{total} ")),
+    ];
+    let width = usize::try_from(width).unwrap_or(0);
+    pairs
+        .into_iter()
+        .find(|(left, right)| left.chars().count() + right.chars().count() <= width)
+        .unwrap_or_else(|| (TITLE.to_owned(), String::new()))
+}
+
 fn header((layout, size): (Signal<Rc<Layout>>, Signal<Size>)) -> ComponentBox {
     Box::pin(
         #[coroutine]
@@ -214,14 +239,11 @@ fn header((layout, size): (Signal<Rc<Layout>>, Signal<Size>)) -> ComponentBox {
                     attrs: Attrs::BOLD,
                     ..TextProps::default()
                 };
-                let mut count = format!(" {} nodes ", layout.get().nodes.len());
-                if TITLE.len() + count.len() > usize::try_from(size.get().0).unwrap_or(0) {
-                    count.clear();
-                }
+                let (left, right) = header_texts(layout.get().nodes.len(), size.get().0);
                 yield Step::View(bar(
                     Side::Top,
-                    View::styled_text(title, TITLE),
-                    View::text(&count),
+                    View::styled_text(title, &left),
+                    View::text(&right),
                 ));
             }
         },
@@ -415,7 +437,7 @@ mod tests {
     };
     use visage_tui::tui::layout_state::LayoutState;
 
-    use super::{Camera, HELP, on_event, screen};
+    use super::{Camera, HELP, header_texts, on_event, screen};
     use crate::tree::Tree;
 
     const SIZE: Size = (40, 12);
@@ -446,7 +468,7 @@ mod tests {
     fn a_small_tree_is_in_the_middle_of_the_window() {
         let shown = rows(&camera(2, (35, 13)), (35, 13));
         let expected = [
-            " agent-graph topology      3 nodes",
+            " agent-graph topology          2/3",
             "",
             "          ┌─────────────┐",
             "          │   node-1    │",
@@ -577,7 +599,7 @@ mod tests {
     fn the_header_and_the_footer_stay_during_a_scroll() {
         let camera = camera(6, SIZE);
         let first = rows(&camera, SIZE);
-        assert_eq!(first[0], " agent-graph topology          63 nodes");
+        assert_eq!(first[0], " agent-graph topology             62/63");
         assert!(first[11].ends_with(" 0%"), "{first:?}");
         for _ in 0..500 {
             let _ = press(&camera, KeyCode::Down);
@@ -589,6 +611,27 @@ mod tests {
             last[10].contains("┘"),
             "the last row of the tree is not covered"
         );
+    }
+
+    #[test]
+    fn a_narrow_header_drops_the_gossip_first_and_the_title_last() {
+        let header = |width| {
+            let (left, right) = header_texts(63, width);
+            format!("{left}|{right}")
+        };
+        let cases = [
+            (
+                63,
+                " agent-graph topology · code-review| 62/63 nodes · misty-harbor ",
+            ),
+            (62, " agent-graph topology · code-review| 62/63 nodes "),
+            (47, " agent-graph topology · code-review| 62/63 "),
+            (41, " agent-graph topology| 62/63 "),
+            (27, " agent-graph topology|"),
+        ];
+        for (width, expected) in cases {
+            assert_eq!(header(width), expected, "{width}");
+        }
     }
 
     #[test]
