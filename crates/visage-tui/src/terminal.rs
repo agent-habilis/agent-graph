@@ -25,7 +25,7 @@ use crate::signal::Signal;
 use crate::tui::layout_state::LayoutState;
 
 /// The time in which an animation moves by one cell.
-const STEP: Duration = Duration::from_millis(80);
+const STEP: Duration = Duration::from_millis(120);
 
 /// Columns and rows.
 pub type Size = (i32, i32);

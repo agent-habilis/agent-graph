@@ -123,7 +123,7 @@ pub struct Wire {
     /// each other share their x or their y.
     pub points: Vec<(i32, i32)>,
     pub color: Color,
-    /// Shows a flow from the first point to the last.
+    /// Shows a flow from the first point to the last. The rest of the line is dim.
     pub animation: Option<Animation>,
     /// The color of the part that moves. [`Color::Inherit`] takes `color`.
     pub animation_color: Color,
@@ -133,11 +133,11 @@ pub struct Wire {
 /// together, so they also look right where they share cells.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Animation {
-    /// A `●` at every few cells goes along the line.
+    /// Small dots, far from each other, go along the line.
     Dots,
-    /// The line is in dashes, and they go along it.
+    /// Short parts of the line light up, one after the other.
     Dashes,
-    /// A thick part goes along the line.
+    /// One long part of the line lights up, with a pause after it.
     Pulse,
 }
 

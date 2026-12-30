@@ -184,9 +184,8 @@ struct Look {
     fill: Color,
     text: Color,
     attrs: Attrs,
-    /// The edges that go to this level, and what moves on them.
+    /// The edges that go to this level.
     edge: Color,
-    flow: Color,
 }
 
 /// One look for each level, so that the nodes of a level that continues on more
@@ -198,7 +197,6 @@ const LOOKS: [Look; 6] = [
         text: Color::BrightWhite,
         attrs: Attrs::BOLD,
         edge: Color::Inherit,
-        flow: Color::Inherit,
     },
     Look {
         border: Color::Cyan,
@@ -206,7 +204,6 @@ const LOOKS: [Look; 6] = [
         text: Color::BrightCyan,
         attrs: Attrs::BOLD,
         edge: Color::Cyan,
-        flow: Color::BrightCyan,
     },
     Look {
         border: Color::Black,
@@ -214,7 +211,6 @@ const LOOKS: [Look; 6] = [
         text: Color::Black,
         attrs: Attrs::NONE,
         edge: Color::Yellow,
-        flow: Color::BrightYellow,
     },
     Look {
         border: Color::Green,
@@ -222,7 +218,6 @@ const LOOKS: [Look; 6] = [
         text: Color::BrightGreen,
         attrs: Attrs::UNDERLINE,
         edge: Color::Green,
-        flow: Color::BrightGreen,
     },
     Look {
         border: Color::BrightWhite,
@@ -230,7 +225,6 @@ const LOOKS: [Look; 6] = [
         text: Color::BrightWhite,
         attrs: Attrs::ITALIC,
         edge: Color::Blue,
-        flow: Color::BrightBlue,
     },
     Look {
         border: Color::Red,
@@ -238,7 +232,6 @@ const LOOKS: [Look; 6] = [
         text: Color::BrightRed,
         attrs: Attrs::NONE,
         edge: Color::Red,
-        flow: Color::BrightRed,
     },
 ];
 
@@ -251,7 +244,7 @@ fn wire(edge: &Edge) -> Wire {
         points: edge.points.clone(),
         color: look.edge,
         animation: Some(FLOWS[(edge.level - 1) % FLOWS.len()]),
-        animation_color: look.flow,
+        ..Wire::default()
     }
 }
 
@@ -368,9 +361,9 @@ mod tests {
             "          │             │",
             "          │             │",
             "          └─────────────┘",
-            "                 ●",
+            "                 •",
             "                 │",
-            "        ┌●───────┴───────●┐",
+            "        ┌────────┴────────┐",
             "        │                 │",
             "        │                 │",
             " ┌─────────────┐   ┌─────────────┐",
@@ -383,21 +376,21 @@ mod tests {
         let shown = rows(&camera(2, (17, 40)), (17, 32));
         let expected = [
             "  └─────────────┘",
-            "         ●",
+            "         •",
             "         │",
-            "┌●───────┤",
+            "┌────────┤",
             "│        │",
             "│        │",
             "│ ┌─────────────┐",
             "│ │             │",
-            "│ │             │",
+            "• │             │",
             "│ │   node-2    │",
             "│ │             │",
             "│ │             │",
-            "● └─────────────┘",
+            "│ └─────────────┘",
             "│",
             "│",
-            "└──────●─┐",
+            "└────────•",
             "         │",
             "         │",
             "  ┌─────────────┐",

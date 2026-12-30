@@ -316,36 +316,48 @@ mod tests {
         clocks.iter().map(&mut render).collect()
     }
 
+    /// A row of a frame: `-` for a dim line, `=` for a line at full strength.
+    fn strengths(frame: &ScreenBuffer) -> String {
+        let cells = frame.chars.iter().zip(&frame.attrs);
+        cells
+            .map(|(glyph, attrs)| match (glyph.as_str(), *attrs) {
+                ("─", 0) => "=",
+                ("─", _) => "-",
+                (other, _) => other,
+            })
+            .collect()
+    }
+
     #[test]
     fn each_animation_goes_from_the_first_point_to_the_last() {
         let cases = [
             (
                 Animation::Dots,
-                ["●─────────●─", "─●─────────●", "──●─────────"],
+                ["•-----------", "-•----------", "--•---------"],
             ),
             (
                 Animation::Dashes,
-                ["───  ───  ──", " ───  ───  ─", "  ───  ───  "],
+                ["==----==----", "-==----==---", "--==----==--"],
             ),
             (
                 Animation::Pulse,
-                ["━━━━━───────", "─━━━━━──────", "──━━━━━─────"],
+                ["======------", "-======-----", "--======----"],
             ),
         ];
         for (animation, expected) in cases {
             let right = wire(&[(0, 0), (11, 0)], Some(animation));
             let shown = frames(&[right], (12, 1), &[0, 1, 2]);
-            let rows: Vec<String> = shown.iter().map(|frame| frame.chars.concat()).collect();
+            let rows: Vec<String> = shown.iter().map(strengths).collect();
             assert_eq!(rows, expected, "{animation:?}");
             assert!(shown[0].animated);
 
             // The other way, with a point in the middle: a mirror image.
             let left = wire(&[(11, 0), (6, 0), (0, 0)], Some(animation));
-            let shown_left = frames(&[left], (12, 1), &[0, 1, 2]);
-            let mirrored = shown_left
+            let mirrored: Vec<String> = frames(&[left], (12, 1), &[0, 1, 2])
                 .iter()
-                .map(|frame| frame.chars.iter().rev().cloned().collect::<String>());
-            assert_eq!(mirrored.collect::<Vec<_>>(), expected, "{animation:?}");
+                .map(|frame| strengths(frame).chars().rev().collect())
+                .collect();
+            assert_eq!(mirrored, expected, "{animation:?}");
         }
     }
 
@@ -358,14 +370,14 @@ mod tests {
     }
 
     #[test]
-    fn a_still_wire_is_not_hidden_by_the_gaps_of_another_one() {
+    fn an_animated_wire_does_not_dim_a_still_one_in_the_same_cells() {
         let still = wire(&[(0, 0), (4, 0)], None);
         let dashes = wire(&[(0, 0), (4, 0)], Some(Animation::Dashes));
         for wires in [[still.clone(), dashes.clone()], [dashes, still]] {
             let shown = &frames(&wires, (5, 1), &[0])[0];
-            assert_eq!(shown.chars.concat(), "─────");
+            assert_eq!(strengths(shown), "=====");
             let (blue, yellow) = (Color::Blue.packed(), Color::BrightYellow.packed());
-            assert_eq!(shown.fg, [yellow, yellow, yellow, blue, blue]);
+            assert_eq!(shown.fg, [yellow, yellow, blue, blue, blue]);
         }
     }
 
