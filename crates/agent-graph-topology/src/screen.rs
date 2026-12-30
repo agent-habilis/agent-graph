@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 use std::rc::Rc;
 
 use visage_tui::terminal::{
-    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseEventKind, Size,
+    self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
 };
 use visage_tui::view::{Align, Border, Justify};
 use visage_tui::{BoxProps, ComponentBox, Signal, Step, View};
@@ -16,7 +16,7 @@ use crate::tree::{Layout, NODE_HEIGHT, NODE_WIDTH, Tree};
 
 /// 63 nodes, 573 x 67 cells: larger than most terminals in both directions.
 const LEVELS: u32 = 6;
-const HELP: &str = " arrows/hjkl/wheel: scroll   PgUp/PgDn: page   Home: root   q: quit";
+const HELP: &str = " drag/arrows/hjkl/wheel: scroll   PgUp/PgDn: page   Home: root   q: quit";
 const HELP_HEIGHT: i32 = 1;
 /// The cells of one key press or one wheel step. Columns are about half as wide
 /// as rows are high.
@@ -46,6 +46,8 @@ struct Camera {
     /// The middle of the window, as a cell of the canvas. A new window size
     /// keeps it. The root is the middle of the top.
     center: Signal<(i32, i32)>,
+    /// The canvas cell that the mouse holds, during a drag.
+    held: Signal<Option<(i32, i32)>>,
 }
 
 impl Camera {
@@ -53,6 +55,7 @@ impl Camera {
         Self {
             canvas: (layout.width, layout.height),
             center: Signal::new((layout.width / 2, 0)),
+            held: Signal::new(None),
         }
     }
 
@@ -77,8 +80,28 @@ impl Camera {
     /// at once.
     fn scroll(&self, window: Size, by: (i32, i32)) {
         let (x, y) = self.offset(window);
+        self.move_to(window, (x + by.0, y + by.1));
+    }
+
+    fn move_to(&self, window: Size, offset: (i32, i32)) {
         self.center
-            .set((x + by.0 + window.0 / 2, y + by.1 + window.1 / 2));
+            .set((offset.0 + window.0 / 2, offset.1 + window.1 / 2));
+    }
+
+    /// Moves the canvas with the mouse: the cell under the pointer at the press
+    /// stays under it, also after the pointer went past an edge and came back.
+    fn drag(&self, window: Size, mouse: MouseEvent) {
+        let (column, row) = (i32::from(mouse.column), i32::from(mouse.row));
+        if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
+            let (x, y) = self.offset(window);
+            self.held.set(Some((x + column, y + row)));
+        } else if mouse.kind == MouseEventKind::Drag(MouseButton::Left) {
+            if let Some((x, y)) = self.held.peek() {
+                self.move_to(window, (x - column, y - row));
+            }
+        } else if mouse.kind == MouseEventKind::Up(MouseButton::Left) {
+            self.held.set(None);
+        }
     }
 }
 
@@ -163,6 +186,7 @@ fn on_event(camera: &Camera, event: &Event, size: Size) -> ControlFlow<()> {
         }
         key_scroll(key.code, window)
     } else if let Event::Mouse(mouse) = event {
+        camera.drag(window, *mouse);
         wheel_scroll(mouse.kind, mouse.modifiers.contains(KeyModifiers::SHIFT))
     } else {
         None
@@ -211,7 +235,9 @@ mod tests {
 
     use visage_tui::Signal;
     use visage_tui::runtime::{Runtime, render_frame};
-    use visage_tui::terminal::{Event, KeyCode, KeyEvent, KeyModifiers, Size};
+    use visage_tui::terminal::{
+        Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
+    };
     use visage_tui::tui::layout_state::LayoutState;
 
     use super::{Camera, on_event, screen};
@@ -296,6 +322,41 @@ mod tests {
             let _ = press(&camera, KeyCode::Char('k'));
         }
         assert_eq!(camera.offset(window), (0, 0));
+    }
+
+    #[test]
+    fn a_drag_keeps_the_held_cell_under_the_pointer() {
+        let layout = layout(6);
+        let camera = Camera::new(&layout);
+        let window = (40, 11);
+        let mouse = |kind, column, row| {
+            let modifiers = KeyModifiers::NONE;
+            let event = Event::Mouse(MouseEvent {
+                kind,
+                column,
+                row,
+                modifiers,
+            });
+            assert!(on_event(&camera, &event, SIZE).is_continue());
+        };
+        let button = MouseButton::Left;
+        let (x, y) = camera.offset(window);
+
+        mouse(MouseEventKind::Drag(button), 1, 1);
+        assert_eq!(camera.offset(window), (x, y), "nothing is held yet");
+
+        mouse(MouseEventKind::Down(button), 20, 5);
+        mouse(MouseEventKind::Drag(button), 12, 3);
+        assert_eq!(camera.offset(window), (x + 8, y + 2));
+        // Past the top edge, and back.
+        mouse(MouseEventKind::Drag(button), 30, 10);
+        assert_eq!(camera.offset(window), (x - 10, 0));
+        mouse(MouseEventKind::Drag(button), 12, 3);
+        assert_eq!(camera.offset(window), (x + 8, y + 2));
+
+        mouse(MouseEventKind::Up(button), 12, 3);
+        mouse(MouseEventKind::Drag(button), 0, 0);
+        assert_eq!(camera.offset(window), (x + 8, y + 2), "the drag is over");
     }
 
     #[test]
