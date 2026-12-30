@@ -116,9 +116,30 @@ pub struct ComponentView {
     pub(crate) build: Box<dyn FnOnce() -> ComponentBox>,
 }
 
-/// A line through these `(x, y)` points, from the top-left cell of the parent's
-/// content. Two points next to each other share their x or their y.
-pub type Wire = Vec<(i32, i32)>;
+/// A line from its first point to its last.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Wire {
+    /// `(x, y)` from the top-left cell of the parent's content. Two points next to
+    /// each other share their x or their y.
+    pub points: Vec<(i32, i32)>,
+    pub fg: Color,
+    /// Shows a flow from the first point to the last.
+    pub animation: Option<Animation>,
+    /// The color of the part that moves. [`Color::Inherit`] takes `fg`.
+    pub animation_fg: Color,
+}
+
+/// How a [`Wire`] shows its flow. Wires that start at the same point move
+/// together, so they also look right where they share cells.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Animation {
+    /// A `●` at every few cells goes along the line.
+    Dots,
+    /// The line is in dashes, and they go along it.
+    Dashes,
+    /// A thick part goes along the line.
+    Pulse,
+}
 
 /// A declarative view tree, as produced by a component. Not `Clone` as a
 /// whole (`Component` owns a one-shot builder closure, consumed exactly

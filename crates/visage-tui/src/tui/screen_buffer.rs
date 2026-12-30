@@ -11,6 +11,10 @@ pub struct ScreenBuffer {
     pub fg: Vec<i32>,
     pub bg: Vec<i32>,
     pub attrs: Vec<u8>,
+    /// The step of the animations that this frame shows.
+    pub clock: i32,
+    /// The next step of the clock looks different.
+    pub animated: bool,
 }
 
 impl ScreenBuffer {
@@ -24,6 +28,8 @@ impl ScreenBuffer {
             fg: vec![DEFAULT_COLOR; size],
             bg: vec![DEFAULT_COLOR; size],
             attrs: vec![0; size],
+            clock: 0,
+            animated: false,
         }
     }
 
@@ -35,5 +41,6 @@ impl ScreenBuffer {
         self.fg.fill(DEFAULT_COLOR);
         self.bg.fill(DEFAULT_COLOR);
         self.attrs.fill(0);
+        self.animated = false;
     }
 }

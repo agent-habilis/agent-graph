@@ -13,8 +13,6 @@ const GAP_Y: i32 = 5;
 /// goes down to each line, and a free column.
 const TRUNK: i32 = 2;
 
-type Wire = Vec<(i32, i32)>;
-
 #[derive(Debug)]
 pub(crate) struct Tree {
     pub(crate) name: String,
@@ -61,6 +59,15 @@ pub(crate) struct Node {
     pub(crate) name: String,
 }
 
+/// The line from a parent to a child.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Edge {
+    /// The level of the child.
+    pub(crate) level: usize,
+    /// From the parent to the child.
+    pub(crate) points: Vec<(i32, i32)>,
+}
+
 /// A tree, or a part of one, with its top-left cell at `(0, 0)`.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Layout {
@@ -70,8 +77,7 @@ pub(crate) struct Layout {
     center: i32,
     /// A parent is before its children, so the root is the first. The order does not depend on the width.
     pub(crate) nodes: Vec<Node>,
-    /// One line for each parent and child.
-    pub(crate) wires: Vec<Wire>,
+    pub(crate) edges: Vec<Edge>,
 }
 
 impl Layout {
@@ -124,7 +130,7 @@ impl Layout {
                 level: 0,
                 name: name.to_owned(),
             }],
-            wires: Vec::new(),
+            edges: Vec::new(),
         };
         let first_bus = HEIGHT + GAP_Y / 2;
         for (index, line) in lines.into_iter().enumerate() {
@@ -133,12 +139,12 @@ impl Layout {
             let line_width = row_width(line.iter().map(|child| child.width));
             let mut x = left + (inner - line_width) / 2;
             for child in line {
-                let mut wire = vec![(center, HEIGHT), (center, first_bus)];
+                let mut points = vec![(center, HEIGHT), (center, first_bus)];
                 if index > 0 {
-                    wire.extend([(0, first_bus), (0, bus)]);
+                    points.extend([(0, first_bus), (0, bus)]);
                 }
-                wire.extend([(x + child.center, bus), (x + child.center, top - 1)]);
-                joined.wires.push(wire);
+                points.extend([(x + child.center, bus), (x + child.center, top - 1)]);
+                joined.edges.push(Edge { level: 1, points });
                 joined.height = joined.height.max(top + child.height);
                 let width = child.width;
                 joined.append(child, x, top);
@@ -156,11 +162,16 @@ impl Layout {
             level: node.level + 1,
             name: node.name,
         }));
-        let wires = part.wires.into_iter();
-        self.wires.extend(wires.map(|wire| {
-            wire.into_iter()
-                .map(|(column, row)| (column + x, row + y))
-                .collect::<Wire>()
+        let edges = part.edges.into_iter();
+        self.edges.extend(edges.map(|edge| {
+            Edge {
+                level: edge.level + 1,
+                points: edge
+                    .points
+                    .into_iter()
+                    .map(|(column, row)| (column + x, row + y))
+                    .collect(),
+            }
         }));
     }
 }
@@ -186,7 +197,7 @@ mod tests {
     fn a_tree_of_one_node_has_no_wires() {
         let layout = binary(1, 80);
         assert_eq!(places(&layout), [(0, 0)]);
-        assert_eq!(layout.wires.len(), 0);
+        assert_eq!(layout.edges.len(), 0);
         assert_eq!((layout.width, layout.height), (WIDTH, HEIGHT));
     }
 
@@ -195,7 +206,7 @@ mod tests {
         let layout = binary(2, 33);
         assert_eq!(places(&layout), [(9, 0), (0, 12), (18, 12)]);
         assert_eq!(
-            layout.wires,
+            [&layout.edges[0].points[..], &layout.edges[1].points[..]],
             [
                 [(16, 7), (16, 9), (7, 9), (7, 11)],
                 [(16, 7), (16, 9), (25, 9), (25, 11)]
@@ -209,7 +220,7 @@ mod tests {
         assert_eq!(places(&layout), [(2, 0), (2, 12), (2, 24)]);
         assert_eq!(layout.width, 17);
         assert_eq!(
-            layout.wires[1],
+            layout.edges[1].points,
             [(9, 7), (9, 9), (0, 9), (0, 21), (9, 21), (9, 23)]
         );
     }
@@ -220,6 +231,11 @@ mod tests {
             let nodes = binary(3, max_width).nodes;
             let levels: Vec<usize> = nodes.iter().map(|node| node.level).collect();
             assert_eq!(levels, [0, 1, 2, 2, 1, 2, 2]);
+            // An edge for each node but the root.
+            let edges = binary(3, max_width).edges;
+            let mut edge_levels: Vec<usize> = edges.iter().map(|edge| edge.level).collect();
+            edge_levels.sort_unstable();
+            assert_eq!(edge_levels, [1, 1, 2, 2, 2, 2]);
         }
     }
 
@@ -242,14 +258,14 @@ mod tests {
         for max_width in 25..620 {
             let layout = binary(6, max_width);
             assert!(layout.width <= max_width, "{} > {max_width}", layout.width);
-            assert_eq!((layout.nodes.len(), layout.wires.len()), (63, 62));
+            assert_eq!((layout.nodes.len(), layout.edges.len()), (63, 62));
             for (index, &(x, y)) in places(&layout).iter().enumerate() {
                 assert!(x >= 0 && x + WIDTH <= layout.width);
                 assert!(y >= 0 && y + HEIGHT <= layout.height);
                 for (other_x, other_y) in &places(&layout)[index + 1..] {
                     assert!((x - other_x).abs() >= WIDTH || (y - other_y).abs() >= HEIGHT);
                 }
-                for pair in layout.wires.iter().flat_map(|wire| wire.windows(2)) {
+                for pair in layout.edges.iter().flat_map(|edge| edge.points.windows(2)) {
                     let (from, to) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
                     let apart = to.0 < x
                         || from.0 >= x + WIDTH

@@ -31,4 +31,4 @@ pub use host::Host;
 pub use runtime::Runtime;
 pub use signal::Signal;
 pub use style::{Attrs, Color};
-pub use view::{BoxProps, TextProps, View};
+pub use view::{Animation, BoxProps, TextProps, View, Wire};

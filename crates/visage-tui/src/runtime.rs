@@ -19,6 +19,7 @@ pub struct Runtime<Backend: Host> {
     host: Backend,
     root: Backend::Node,
     mounted: Mounted<Backend::Node>,
+    clock: i32,
 }
 
 // Manual, so a `Host` backend need not implement `Debug` to make a `Runtime` printable.
@@ -36,7 +37,14 @@ impl<Backend: Host> Runtime<Backend> {
             host,
             root,
             mounted,
+            clock: 0,
         }
+    }
+
+    /// Sets the step of the animations for the next frame. Each step moves them by
+    /// one cell. It does not render a component.
+    pub fn set_clock(&mut self, clock: i32) {
+        self.clock = clock;
     }
 
     #[must_use]
@@ -99,6 +107,7 @@ pub fn render_frame(
     let root = runtime.root;
     layout_state.layout(&mut runtime.host_mut().arena, root, width, height);
     let mut buffer = tui::screen_buffer::ScreenBuffer::new(width, height);
+    buffer.clock = runtime.clock;
     tui::paint::paint(&mut buffer, &runtime.host().arena, root);
     let bytes = tui::diff::diff(previous, &buffer);
     (bytes, buffer)
@@ -115,7 +124,7 @@ mod tests {
     use crate::tui::layout_state::LayoutState;
     use crate::tui::screen_buffer::ScreenBuffer;
     use crate::tui::tui_host::TuiHost;
-    use crate::view::{Align, Border, BoxProps, Direction, TextProps, View};
+    use crate::view::{Align, Animation, Border, BoxProps, Direction, TextProps, View, Wire};
     fn counter(count: Signal<i32>) -> ComponentBox {
         Box::pin(
             #[coroutine]
@@ -261,8 +270,8 @@ mod tests {
                 },
                 vec![
                     View::wires(vec![
-                        vec![(4, 0), (4, 1), (0, 1), (0, 2)],
-                        vec![(4, 0), (4, 1), (8, 1), (8, 2)],
+                        wire(&[(4, 0), (4, 1), (0, 1), (0, 2)], None),
+                        wire(&[(4, 0), (4, 1), (8, 1), (8, 2)], None),
                     ]),
                     View::boxed(
                         BoxProps {
@@ -275,6 +284,96 @@ mod tests {
             )
         };
         assert_eq!(screen(view, 10, 3), ["    │", "┌───┴───┐", "│      end"]);
+    }
+
+    fn wire(points: &[(i32, i32)], animation: Option<Animation>) -> Wire {
+        Wire {
+            points: points.to_vec(),
+            fg: Color::Blue,
+            animation,
+            animation_fg: Color::BrightYellow,
+        }
+    }
+
+    /// The frames of these wires at some steps of the clock.
+    fn frames(wires: &[Wire], size: (i32, i32), clocks: &[i32]) -> Vec<ScreenBuffer> {
+        let view_wires = wires.to_vec();
+        let mut app = Runtime::terminal(Box::pin(
+            #[coroutine]
+            static move || {
+                let props = BoxProps {
+                    flex: 1,
+                    ..BoxProps::default()
+                };
+                yield Step::View(View::boxed(props, vec![View::wires(view_wires)]));
+            },
+        ));
+        let mut layout = LayoutState::new();
+        let mut render = |clock: &i32| {
+            app.set_clock(*clock);
+            super::render_frame(&mut app, &mut layout, None, size.0, size.1).1
+        };
+        clocks.iter().map(&mut render).collect()
+    }
+
+    #[test]
+    fn each_animation_goes_from_the_first_point_to_the_last() {
+        let cases = [
+            (
+                Animation::Dots,
+                ["●─────────●─", "─●─────────●", "──●─────────"],
+            ),
+            (
+                Animation::Dashes,
+                ["───  ───  ──", " ───  ───  ─", "  ───  ───  "],
+            ),
+            (
+                Animation::Pulse,
+                ["━━━━━───────", "─━━━━━──────", "──━━━━━─────"],
+            ),
+        ];
+        for (animation, expected) in cases {
+            let right = wire(&[(0, 0), (11, 0)], Some(animation));
+            let shown = frames(&[right], (12, 1), &[0, 1, 2]);
+            let rows: Vec<String> = shown.iter().map(|frame| frame.chars.concat()).collect();
+            assert_eq!(rows, expected, "{animation:?}");
+            assert!(shown[0].animated);
+
+            // The other way, with a point in the middle: a mirror image.
+            let left = wire(&[(11, 0), (6, 0), (0, 0)], Some(animation));
+            let shown_left = frames(&[left], (12, 1), &[0, 1, 2]);
+            let mirrored = shown_left
+                .iter()
+                .map(|frame| frame.chars.iter().rev().cloned().collect::<String>());
+            assert_eq!(mirrored.collect::<Vec<_>>(), expected, "{animation:?}");
+        }
+    }
+
+    #[test]
+    fn only_the_part_that_moves_has_the_animation_color() {
+        let dots = wire(&[(0, 0), (4, 0)], Some(Animation::Dots));
+        let shown = &frames(&[dots], (5, 1), &[2])[0];
+        let (blue, yellow) = (Color::Blue.packed(), Color::BrightYellow.packed());
+        assert_eq!(shown.fg, [blue, blue, yellow, blue, blue]);
+    }
+
+    #[test]
+    fn a_still_wire_is_not_hidden_by_the_gaps_of_another_one() {
+        let still = wire(&[(0, 0), (4, 0)], None);
+        let dashes = wire(&[(0, 0), (4, 0)], Some(Animation::Dashes));
+        for wires in [[still.clone(), dashes.clone()], [dashes, still]] {
+            let shown = &frames(&wires, (5, 1), &[0])[0];
+            assert_eq!(shown.chars.concat(), "─────");
+            let (blue, yellow) = (Color::Blue.packed(), Color::BrightYellow.packed());
+            assert_eq!(shown.fg, [yellow, yellow, yellow, blue, blue]);
+        }
+    }
+
+    #[test]
+    fn a_frame_is_animated_only_with_an_animated_wire_in_view() {
+        let still = wire(&[(0, 0), (4, 0)], None);
+        let outside = wire(&[(0, 5), (4, 5)], Some(Animation::Pulse));
+        assert!(!frames(&[still, outside], (5, 2), &[0])[0].animated);
     }
 
     #[test]

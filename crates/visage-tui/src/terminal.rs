@@ -6,7 +6,7 @@ use std::ops::ControlFlow;
 use std::panic;
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use crossterm::cursor::{Hide, Show};
 use crossterm::event::{self, DisableMouseCapture, EnableMouseCapture};
@@ -23,6 +23,9 @@ use crate::component::ComponentBox;
 use crate::runtime::{Runtime, render_frame};
 use crate::signal::Signal;
 use crate::tui::layout_state::LayoutState;
+
+/// The time in which an animation moves by one cell.
+const STEP: Duration = Duration::from_millis(80);
 
 /// Columns and rows.
 pub type Size = (i32, i32);
@@ -101,10 +104,16 @@ pub fn run(
     let mut runtime = Runtime::terminal(component(viewport.clone()));
     let mut layout = LayoutState::new();
     let mut shown = None;
+    let start = Instant::now();
     loop {
+        let clock = i32::try_from(start.elapsed().as_millis() / STEP.as_millis()).unwrap_or(0);
+        runtime.set_clock(clock);
         let (width, height) = viewport.peek();
         let (bytes, buffer) =
             render_frame(&mut runtime, &mut layout, shown.as_ref(), width, height);
+        let next_step = buffer
+            .animated
+            .then(|| start + STEP * (clock.unsigned_abs() + 1));
         shown = Some(buffer);
         if !bytes.is_empty() {
             let mut stdout = io::stdout().lock();
@@ -112,9 +121,16 @@ pub fn run(
             stdout.write_all(bytes.as_bytes())?;
             execute!(stdout, EndSynchronizedUpdate)?;
         }
-        // Wait for a change, and take every event that is ready before the next
-        // frame: a wheel sends many.
         while !runtime.tick() && viewport.peek() == (width, height) {
+            // With no animation in view, this waits for an event and does no work.
+            if let Some(next_step) = next_step {
+                let left = next_step.saturating_duration_since(Instant::now());
+                if left.is_zero() || !event::poll(left)? {
+                    break;
+                }
+            }
+            // Take every event that is ready before the next frame: a wheel sends
+            // many.
             loop {
                 let event = event::read()?;
                 if let Event::Resize(..) = event {

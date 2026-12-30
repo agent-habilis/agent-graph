@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use std::iter::Enumerate;
 use std::slice;
 
+use crate::style::Color;
 use crate::tui::arena::Arena;
 use crate::tui::clip::Clip;
 use crate::tui::color::DEFAULT_COLOR;
@@ -17,7 +18,7 @@ use crate::tui::text_align::TextAlign;
 use crate::tui::truncate::Truncate;
 use crate::tui::tui_node::TuiNode;
 use crate::tui::width::{char_width, graphemes, string_width, truncate as truncate_text};
-use crate::view::Border;
+use crate::view::{Animation, Border, Wire};
 
 /// Order is top-left, top-right, bottom-left, bottom-right, horizontal,
 /// vertical.
@@ -144,33 +145,111 @@ const WIRE_CHARS: [&str; 16] = [
     " ", "│", "│", "│", "─", "┘", "┐", "┤", "─", "└", "┌", "├", "─", "┴", "┬", "┼",
 ];
 
-/// Collects the sides of each visible cell first, and draws after, so lines that
-/// share a cell join in it.
-fn paint_wires(buffer: &mut ScreenBuffer, node: &TuiNode, clip: Clip, style: Style) {
-    let mut cells: HashMap<(i32, i32), usize> = HashMap::new();
-    for wire in node.wires.iter() {
-        for pair in wire.windows(2) {
-            let (from, to) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
-            let (x0, y0) = (node.lx + from.0, node.ly + from.1);
-            let (x1, y1) = (node.lx + to.0, node.ly + to.1);
-            debug_assert!(x0 == x1 || y0 == y1, "a wire has only straight lines");
-            if y0 == y1 {
-                for x in x0.max(clip.x)..=x1.min(clip.right - 1) {
-                    let left = if x > x0 { LEFT } else { 0 };
-                    let right = if x < x1 { RIGHT } else { 0 };
-                    *cells.entry((x, y0)).or_default() |= left | right;
-                }
-            } else {
-                for y in y0.max(clip.y)..=y1.min(clip.bottom - 1) {
-                    let up = if y > y0 { UP } else { 0 };
-                    let down = if y < y1 { DOWN } else { 0 };
-                    *cells.entry((x0, y)).or_default() |= up | down;
-                }
-            }
+const THICK_WIRE_CHARS: [&str; 16] = [
+    " ", "┃", "┃", "┃", "━", "┛", "┓", "┫", "━", "┗", "┏", "┣", "━", "┻", "┳", "╋",
+];
+
+/// How an animation shows a cell at one step of the clock.
+#[derive(Clone, Copy, PartialEq)]
+enum Flow {
+    /// The line as it is without the animation.
+    Still,
+    Dot,
+    Dash,
+    Gap,
+    Thick,
+}
+
+impl Flow {
+    /// `distance` is in cells from the start of the wire. One step of the clock
+    /// moves the pattern one cell away from the start.
+    fn at(animation: Animation, distance: i32, clock: i32) -> Self {
+        let phase = |period: i32| (distance - clock).rem_euclid(period);
+        match animation {
+            Animation::Dots if phase(10) == 0 => Self::Dot,
+            Animation::Dashes if phase(5) < 3 => Self::Dash,
+            Animation::Dashes => Self::Gap,
+            Animation::Pulse if phase(16) < 5 => Self::Thick,
+            Animation::Dots | Animation::Pulse => Self::Still,
         }
     }
-    for ((x, y), sides) in cells {
-        put(buffer, clip, x, y, WIRE_CHARS[sides], style, 1);
+}
+
+struct WireCell {
+    /// The sides that the cell connects: `UP | DOWN | LEFT | RIGHT`.
+    sides: usize,
+    fg: i32,
+    flow: Flow,
+}
+
+/// Collects the sides of each visible cell first, and draws after, so wires that
+/// share a cell join in it.
+fn paint_wires(buffer: &mut ScreenBuffer, node: &TuiNode, clip: Clip, style: Style) {
+    let mut cells: HashMap<(i32, i32), WireCell> = HashMap::new();
+    for wire in node.wires.iter() {
+        let mut distance = 0;
+        for pair in wire.points.windows(2) {
+            let (start, end) = (pair[0], pair[1]);
+            debug_assert!(
+                start.0 == end.0 || start.1 == end.1,
+                "a wire has only straight lines"
+            );
+            let (low, high) = (start.min(end), start.max(end));
+            let (x0, y0) = (node.lx + low.0, node.ly + low.1);
+            let (x1, y1) = (node.lx + high.0, node.ly + high.1);
+            for y in y0.max(clip.y)..=y1.min(clip.bottom - 1) {
+                for x in x0.max(clip.x)..=x1.min(clip.right - 1) {
+                    let sides = if y > y0 { UP } else { 0 }
+                        | if y < y1 { DOWN } else { 0 }
+                        | if x > x0 { LEFT } else { 0 }
+                        | if x < x1 { RIGHT } else { 0 };
+                    let from_start = (x - node.lx - start.0).abs() + (y - node.ly - start.1).abs();
+                    let flow = wire.animation.map_or(Flow::Still, |animation| {
+                        buffer.animated = true;
+                        Flow::at(animation, distance + from_start, buffer.clock)
+                    });
+                    add_wire_cell(&mut cells, (x, y), sides, wire, flow);
+                }
+            }
+            distance += (end.0 - start.0).abs() + (end.1 - start.1).abs();
+        }
+    }
+    for ((x, y), cell) in cells {
+        let glyph = match cell.flow {
+            Flow::Still | Flow::Dash => WIRE_CHARS[cell.sides],
+            Flow::Thick => THICK_WIRE_CHARS[cell.sides],
+            Flow::Dot => "●",
+            Flow::Gap => " ",
+        };
+        let fg = if cell.fg == DEFAULT_COLOR {
+            style.fg
+        } else {
+            cell.fg
+        };
+        put(buffer, clip, x, y, glyph, Style { fg, ..style }, 1);
+    }
+}
+
+/// In a cell of more than one wire, what moves goes over a still line, and a
+/// still line goes over a gap.
+fn add_wire_cell(
+    cells: &mut HashMap<(i32, i32), WireCell>,
+    at: (i32, i32),
+    sides: usize,
+    wire: &Wire,
+    flow: Flow,
+) {
+    let moves = matches!(flow, Flow::Dot | Flow::Dash | Flow::Thick);
+    let fg = if moves && wire.animation_fg != Color::Inherit {
+        wire.animation_fg.packed()
+    } else {
+        wire.fg.packed()
+    };
+    let cell = cells.entry(at).or_insert(WireCell { sides, fg, flow });
+    cell.sides |= sides;
+    if moves || cell.flow == Flow::Gap {
+        cell.fg = fg;
+        cell.flow = flow;
     }
 }
 

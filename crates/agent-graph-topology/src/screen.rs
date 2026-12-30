@@ -9,10 +9,12 @@ use visage_tui::terminal::{
     self, Event, KeyCode, KeyEventKind, KeyModifiers, MouseButton, MouseEvent, MouseEventKind, Size,
 };
 use visage_tui::view::{Align, Border, Justify};
-use visage_tui::{Attrs, BoxProps, Color, ComponentBox, Signal, Step, TextProps, View};
+use visage_tui::{
+    Animation, Attrs, BoxProps, Color, ComponentBox, Signal, Step, TextProps, View, Wire,
+};
 
 use crate::names::Names;
-use crate::tree::{Layout, NODE_HEIGHT, NODE_WIDTH, Node, Tree};
+use crate::tree::{Edge, Layout, NODE_HEIGHT, NODE_WIDTH, Node, Tree};
 
 /// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
@@ -167,7 +169,7 @@ fn canvas(layout: Signal<Rc<Layout>>) -> ComponentBox {
                     height: u16::try_from(layout.height).ok(),
                     ..BoxProps::default()
                 };
-                let mut children = vec![View::wires(layout.wires.clone())];
+                let mut children = vec![View::wires(layout.edges.iter().map(wire).collect())];
                 children.extend(layout.nodes.iter().map(square));
                 yield Step::View(View::boxed(props, children));
             }
@@ -182,6 +184,8 @@ struct Look {
     fill: Color,
     text: Color,
     attrs: Attrs,
+    /// What moves on the edges that go to this level.
+    flow: Color,
 }
 
 /// One look for each level, so that the nodes of a level that continues on more
@@ -192,38 +196,56 @@ const LOOKS: [Look; 6] = [
         fill: Color::Magenta,
         text: Color::BrightWhite,
         attrs: Attrs::BOLD,
+        flow: Color::Inherit,
     },
     Look {
         border: Color::Cyan,
         fill: Color::Inherit,
         text: Color::BrightCyan,
         attrs: Attrs::BOLD,
+        flow: Color::BrightCyan,
     },
     Look {
         border: Color::Black,
         fill: Color::Yellow,
         text: Color::Black,
         attrs: Attrs::NONE,
+        flow: Color::BrightYellow,
     },
     Look {
         border: Color::Green,
         fill: Color::Inherit,
         text: Color::BrightGreen,
         attrs: Attrs::UNDERLINE,
+        flow: Color::BrightGreen,
     },
     Look {
         border: Color::BrightWhite,
         fill: Color::Blue,
         text: Color::BrightWhite,
         attrs: Attrs::ITALIC,
+        flow: Color::BrightBlue,
     },
     Look {
         border: Color::Red,
         fill: Color::Inherit,
         text: Color::BrightRed,
         attrs: Attrs::NONE,
+        flow: Color::BrightRed,
     },
 ];
+
+/// One animation for each level, and then the first one again.
+const FLOWS: [Animation; 3] = [Animation::Dots, Animation::Dashes, Animation::Pulse];
+
+fn wire(edge: &Edge) -> Wire {
+    Wire {
+        points: edge.points.clone(),
+        animation: Some(FLOWS[(edge.level - 1) % FLOWS.len()]),
+        animation_fg: LOOKS[edge.level % LOOKS.len()].flow,
+        ..Wire::default()
+    }
+}
 
 fn square(node: &Node) -> View {
     let look = &LOOKS[node.level % LOOKS.len()];
@@ -338,9 +360,9 @@ mod tests {
             "          │             │",
             "          │             │",
             "          └─────────────┘",
+            "                 ●",
             "                 │",
-            "                 │",
-            "        ┌────────┴────────┐",
+            "        ┌●───────┴───────●┐",
             "        │                 │",
             "        │                 │",
             " ┌─────────────┐   ┌─────────────┐",
@@ -353,9 +375,9 @@ mod tests {
         let shown = rows(&camera(2, (17, 40)), (17, 32));
         let expected = [
             "  └─────────────┘",
+            "         ●",
             "         │",
-            "         │",
-            "┌────────┤",
+            "┌●───────┤",
             "│        │",
             "│        │",
             "│ ┌─────────────┐",
@@ -364,10 +386,10 @@ mod tests {
             "│ │   node-2    │",
             "│ │             │",
             "│ │             │",
-            "│ └─────────────┘",
+            "● └─────────────┘",
             "│",
             "│",
-            "└────────┐",
+            "└──────●─┐",
             "         │",
             "         │",
             "  ┌─────────────┐",
