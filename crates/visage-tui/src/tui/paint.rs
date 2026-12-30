@@ -171,13 +171,19 @@ enum Flow {
     Dot,
 }
 
+/// The columns that are as long as one row: a cell of a monospaced font is about
+/// twice as high as it is wide.
+const COLUMNS_PER_ROW: i32 = 2;
+
 impl Flow {
-    /// `distance` is in cells from the start of the wire. One step of the clock
-    /// moves the pattern one cell away from the start.
-    fn at(animation: Animation, distance: i32, clock: i32) -> Self {
+    /// `distance` is in columns from the start of the wire to the far side of the
+    /// cell, and `length` is the columns that the wire covers in the cell. One step
+    /// of the clock moves the pattern one column away from the start, so it has the
+    /// same speed on the screen in both directions.
+    fn at(animation: Animation, distance: i32, length: i32, clock: i32) -> Self {
         let phase = |period: i32| (distance - clock).rem_euclid(period);
         match animation {
-            Animation::Dots if phase(16) == 0 => Self::Dot,
+            Animation::Dots if phase(16) < length => Self::Dot,
             Animation::Dashes if phase(6) < 2 => Self::Lit,
             Animation::Pulse if phase(24) < 6 => Self::Lit,
             Animation::Dots | Animation::Dashes | Animation::Pulse => Self::Dim,
@@ -213,15 +219,18 @@ fn paint_wires(buffer: &mut ScreenBuffer, node: &TuiNode, clip: Clip, style: Sty
                         | if y < y1 { DOWN } else { 0 }
                         | if x > x0 { LEFT } else { 0 }
                         | if x < x1 { RIGHT } else { 0 };
-                    let from_start = (x - node.lx - start.0).abs() + (y - node.ly - start.1).abs();
+                    let rows = (y - node.ly - start.1).abs();
+                    let from_start = (x - node.lx - start.0).abs() + rows * COLUMNS_PER_ROW;
+                    // The first cell is also the last one of the line before it.
+                    let length = if rows == 0 { 1 } else { COLUMNS_PER_ROW };
                     let flow = wire.animation.map_or(Flow::Still, |animation| {
                         buffer.animated = true;
-                        Flow::at(animation, distance + from_start, buffer.clock)
+                        Flow::at(animation, distance + from_start, length, buffer.clock)
                     });
                     add_wire_cell(&mut cells, (x, y), sides, wire, flow);
                 }
             }
-            distance += (end.0 - start.0).abs() + (end.1 - start.1).abs();
+            distance += (end.0 - start.0).abs() + (end.1 - start.1).abs() * COLUMNS_PER_ROW;
         }
     }
     let color_of = |fg: i32| if fg == DEFAULT_COLOR { style.fg } else { fg };

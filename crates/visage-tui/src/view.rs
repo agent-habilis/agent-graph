@@ -185,7 +185,9 @@ pub struct Wire {
 }
 
 /// How a [`Wire`] shows its flow. Wires that start at the same point move
-/// together, so they also look right where they share cells.
+/// together, so they also look right where they share cells. A flow has the same speed
+/// up and down as to the sides: it stays in a cell for longer there, as a cell is
+/// higher than it is wide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Animation {
     /// Small dots, far from each other, go along the line.

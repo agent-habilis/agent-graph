@@ -366,6 +366,26 @@ mod tests {
     }
 
     #[test]
+    fn a_dot_takes_two_steps_for_a_row_and_one_for_a_column() {
+        // Right, down, and right again.
+        let dots = wire(&[(0, 0), (2, 0), (2, 2), (4, 2)], Some(Animation::Dots));
+        let clocks: Vec<i32> = (0..9).collect();
+        let cells: Vec<Vec<usize>> = frames(&[dots], (5, 3), &clocks)
+            .iter()
+            .map(|frame| {
+                let shown = frame.chars.iter().enumerate();
+                let moving = shown.filter(|(_, glyph)| glyph.as_str() == "•");
+                moving.map(|(index, _)| index).collect()
+            })
+            .collect();
+        assert_eq!(
+            cells,
+            [[0], [1], [2], [7], [7], [12], [12], [13], [14]],
+            "always one dot, also at the corners"
+        );
+    }
+
+    #[test]
     fn only_the_part_that_moves_has_the_animation_color() {
         let dots = wire(&[(0, 0), (4, 0)], Some(Animation::Dots));
         let shown = &frames(&[dots], (5, 1), &[2])[0];
