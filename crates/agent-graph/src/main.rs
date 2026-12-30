@@ -14,7 +14,7 @@ use std::process::ExitCode;
 
 use agent_graph_core::{graph, include, name as short_name, node};
 use agent_graph_topology as topology;
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use clap::{Parser, Subcommand};
 use regex::Regex;
 
@@ -43,6 +43,9 @@ enum Command {
         #[command(subcommand)]
         command: NodeCommand,
     },
+    /// Show a topology full screen, with scroll. For now it is an example tree
+    /// with random names. `graph topology` draws a running graph.
+    Topology,
     /// Print a new short name, like a git short hash: the default name of a
     /// running graph or standalone node.
     Name,
@@ -210,6 +213,10 @@ fn run(cli: Cli) -> Result<()> {
     match cli.command {
         Command::Graph { command } => run_graph(command, &cwd, &mut stdout, &mut stderr),
         Command::Node { command } => run_node(command, &cwd, &mut stdout, &mut stderr),
+        Command::Topology => {
+            drop(stdout);
+            topology::show().context("cannot show the topology")
+        }
         Command::Name => Ok(writeln!(stdout, "{}", short_name::short())?),
         Command::Mcp {
             instructions: true, ..

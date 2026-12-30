@@ -15,4 +15,6 @@ workspace = true
 agent-graph-core.workspace = true
 agent-habilis-render.workspace = true
 anyhow.workspace = true
+fastrand = "2"
 serde_json.workspace = true
+visage-tui.workspace = true

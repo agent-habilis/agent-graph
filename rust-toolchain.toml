@@ -1,0 +1,8 @@
+[toolchain]
+# The one toolchain for build, lint, format, CI and releases. A nightly, because the components of
+# crates/visage-tui are native generators (`yield`), and rustfmt.toml needs one too. Dated, so a
+# build does not change by itself. The same date as habilis-network.
+# `cargo install --git` ignores this file: it needs `cargo +nightly-2026-08-21 install`.
+channel = "nightly-2026-08-21"
+components = ["clippy", "rustfmt"]
+profile = "minimal"

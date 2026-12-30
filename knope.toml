@@ -4,6 +4,7 @@ versioned_files = [
   { path = "Cargo.lock", dependency = "agent-graph" },
   { path = "Cargo.lock", dependency = "agent-graph-core" },
   { path = "Cargo.lock", dependency = "agent-graph-topology" },
+  { path = "Cargo.lock", dependency = "visage-tui" },
 ]
 changelog = "CHANGELOG.md"
 
