@@ -1,3 +1,9 @@
+#![feature(coroutines)]
+
+mod names;
+mod screen;
+mod tree;
+
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -9,6 +15,7 @@ use agent_graph_core::graph::{self, Graph};
 use agent_graph_core::name;
 use agent_graph_core::node::{self, Count};
 use anyhow::{Context, Result, anyhow, bail};
+pub use screen::show;
 use serde_json::Value;
 
 /// The gossip documents, as printed by `agent-gossip meta get` and `peers`.

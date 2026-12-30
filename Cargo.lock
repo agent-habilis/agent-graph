@@ -41,7 +41,9 @@ dependencies = [
  "agent-graph-core",
  "agent-habilis-render",
  "anyhow",
+ "fastrand",
  "serde_json",
+ "visage-tui",
 ]
 
 [[package]]

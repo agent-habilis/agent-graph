@@ -1140,3 +1140,19 @@ fn node_up_refuses_to_include_a_ds_store() {
     assert!(stderr(&out).contains(".DS_Store"), "{}", stderr(&out));
     assert_eq!(stdout(&out), "");
 }
+
+#[test]
+fn topology_without_a_terminal_fails_and_writes_no_escape_codes() {
+    let out = Command::new(env!("CARGO_BIN_EXE_agent-graph"))
+        .arg("topology")
+        .stdin(std::process::Stdio::null())
+        .output()
+        .expect("agent-graph runs");
+    assert!(!out.status.success());
+    assert_eq!(stdout(&out), "");
+    assert!(
+        stderr(&out).contains("must be a terminal"),
+        "{}",
+        stderr(&out)
+    );
+}
