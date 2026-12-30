@@ -14,14 +14,12 @@ use visage_tui::{BoxProps, ComponentBox, Signal, Step, View};
 use crate::names::Names;
 use crate::tree::{Layout, NODE_HEIGHT, NODE_WIDTH, Tree};
 
-/// 63 nodes, 573 x 67 cells: larger than most terminals in both directions.
+/// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
-const HELP: &str = " drag/arrows/hjkl/wheel: scroll   PgUp/PgDn: page   Home: root   q: quit";
+const HELP: &str = " q: quit   Home: root   scroll: drag, wheel, j/k, PgUp/PgDn";
 const HELP_HEIGHT: i32 = 1;
-/// The cells of one key press or one wheel step. Columns are about half as wide
-/// as rows are high.
-const STEP_X: i32 = 6;
-const STEP_Y: i32 = 3;
+/// The rows of one key press or one wheel step.
+const STEP: i32 = 3;
 
 /// Shows the example tree on the terminal until the user quits.
 ///
@@ -30,74 +28,90 @@ const STEP_Y: i32 = 3;
 /// When stdin or stdout is not a terminal, or on an I/O error of it.
 pub fn show() -> io::Result<()> {
     let mut names = Names::new(fastrand::Rng::new());
-    let layout = Rc::new(Layout::new(&Tree::binary(LEVELS, &mut || names.next())));
-    let camera = Camera::new(&layout);
+    let tree = Tree::binary(LEVELS, &mut || names.next());
+    // The first layout is for a wide terminal: `screen` makes the real one.
+    let camera = Camera::new(tree, (i32::MAX, 0));
     let shown = camera.clone();
     terminal::run(
-        |size| screen(layout, shown, size),
+        |size| {
+            shown.resize(size.peek());
+            screen(shown, size)
+        },
         |event, size| on_event(&camera, event, size),
     )
 }
 
-/// Which part of the canvas the window shows.
+/// The layout of the tree for the width of the window, and the rows of it that
+/// the window shows. It scrolls only up and down: the layout fits the width.
 #[derive(Clone)]
 struct Camera {
-    canvas: Size,
-    /// The middle of the window, as a cell of the canvas. A new window size
-    /// keeps it. The root is the middle of the top.
-    center: Signal<(i32, i32)>,
-    /// The canvas cell that the mouse holds, during a drag.
-    held: Signal<Option<(i32, i32)>>,
+    tree: Rc<Tree>,
+    layout: Signal<Rc<Layout>>,
+    /// The first row in the window.
+    top: Signal<i32>,
+    /// The row of the layout that the mouse holds, during a drag.
+    held: Signal<Option<i32>>,
 }
 
 impl Camera {
-    fn new(layout: &Layout) -> Self {
+    fn new(tree: Tree, size: Size) -> Self {
         Self {
-            canvas: (layout.width, layout.height),
-            center: Signal::new((layout.width / 2, 0)),
+            layout: Signal::new(Rc::new(Layout::new(&tree, size.0))),
+            tree: Rc::new(tree),
+            top: Signal::new(0),
             held: Signal::new(None),
         }
     }
 
-    /// The canvas cell at the top left of a window. A canvas that is smaller than
-    /// the window goes in the middle of it.
-    fn offset(&self, window: Size) -> (i32, i32) {
-        let along = |center: i32, canvas: i32, shown: i32| {
-            if canvas <= shown {
-                (canvas - shown) / 2
-            } else {
-                (center - shown / 2).clamp(0, canvas - shown)
-            }
+    /// The cell of the layout at the top left of the window. A layout that is
+    /// smaller than the window goes in the middle of it.
+    fn offset(&self, size: Size) -> (i32, i32) {
+        let window = window(size);
+        let layout = self.layout.get();
+        let x = (layout.width - window.0).min(0) / 2;
+        let y = if layout.height <= window.1 {
+            (layout.height - window.1) / 2
+        } else {
+            self.top.get().clamp(0, layout.height - window.1)
         };
-        let (x, y) = self.center.get();
-        (
-            along(x, self.canvas.0, window.0),
-            along(y, self.canvas.1, window.1),
-        )
+        (x, y)
+    }
+
+    /// Makes the layout for a new size, and keeps the first node of the window
+    /// where it is.
+    fn resize(&self, size: Size) {
+        let old = self.layout.peek();
+        let new = Layout::new(&self.tree, size.0);
+        let top = self.top.peek();
+        let below = old.nodes.iter().enumerate();
+        let first = below
+            .filter(|(_, node)| node.1 >= top)
+            .min_by_key(|(_, node)| node.1);
+        if let Some((index, node)) = first
+            && top > 0
+        {
+            self.top.set(new.nodes[index].1 - (node.1 - top));
+        }
+        self.layout.set(Rc::new(new));
     }
 
     /// Starts from what the window shows, so a move after an edge has an effect
     /// at once.
-    fn scroll(&self, window: Size, by: (i32, i32)) {
-        let (x, y) = self.offset(window);
-        self.move_to(window, (x + by.0, y + by.1));
+    fn scroll(&self, size: Size, rows: i32) {
+        let bottom = self.layout.peek().height - window(size).1;
+        self.top
+            .set((self.offset(size).1 + rows).clamp(0, bottom.max(0)));
     }
 
-    fn move_to(&self, window: Size, offset: (i32, i32)) {
-        self.center
-            .set((offset.0 + window.0 / 2, offset.1 + window.1 / 2));
-    }
-
-    /// Moves the canvas with the mouse: the cell under the pointer at the press
+    /// Moves the tree with the mouse: the row under the pointer at the press
     /// stays under it, also after the pointer went past an edge and came back.
-    fn drag(&self, window: Size, mouse: MouseEvent) {
-        let (column, row) = (i32::from(mouse.column), i32::from(mouse.row));
+    fn drag(&self, size: Size, mouse: MouseEvent) {
+        let row = i32::from(mouse.row);
         if mouse.kind == MouseEventKind::Down(MouseButton::Left) {
-            let (x, y) = self.offset(window);
-            self.held.set(Some((x + column, y + row)));
+            self.held.set(Some(self.offset(size).1 + row));
         } else if mouse.kind == MouseEventKind::Drag(MouseButton::Left) {
-            if let Some((x, y)) = self.held.peek() {
-                self.move_to(window, (x - column, y - row));
+            if let Some(held) = self.held.peek() {
+                self.top.set(held - row);
             }
         } else if mouse.kind == MouseEventKind::Up(MouseButton::Left) {
             self.held.set(None);
@@ -110,46 +124,45 @@ fn window(size: Size) -> Size {
     (size.0, (size.1 - HELP_HEIGHT).max(0))
 }
 
-fn screen(layout: Rc<Layout>, camera: Camera, size: Signal<Size>) -> ComponentBox {
+fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
     Box::pin(
         #[coroutine]
         static move || {
             loop {
-                let tree = BoxProps {
+                let window = BoxProps {
                     flex: 1,
-                    scroll: camera.offset(window(size.get())),
+                    scroll: camera.offset(size.get()),
                     ..BoxProps::default()
                 };
+                // Its own component, so a scroll does not render it again.
+                let tree = View::component(canvas, camera.layout.clone());
                 yield Step::View(View::boxed(
                     BoxProps {
                         flex: 1,
                         ..BoxProps::default()
                     },
-                    vec![
-                        // Its own component, so a scroll does not render it again.
-                        View::boxed(tree, vec![View::component(canvas, Rc::clone(&layout))]),
-                        View::text(HELP),
-                    ],
+                    vec![View::boxed(window, vec![tree]), View::text(HELP)],
                 ));
             }
         },
     )
 }
 
-fn canvas(layout: Rc<Layout>) -> ComponentBox {
+fn canvas(layout: Signal<Rc<Layout>>) -> ComponentBox {
     Box::pin(
         #[coroutine]
         static move || {
-            let props = BoxProps {
-                at: Some((0, 0)),
-                width: u16::try_from(layout.width).ok(),
-                height: u16::try_from(layout.height).ok(),
-                ..BoxProps::default()
-            };
             loop {
+                let layout = layout.get();
+                let props = BoxProps {
+                    at: Some((0, 0)),
+                    width: u16::try_from(layout.width).ok(),
+                    height: u16::try_from(layout.height).ok(),
+                    ..BoxProps::default()
+                };
                 let mut children = vec![View::wires(layout.wires.clone())];
                 children.extend(layout.nodes.iter().map(|(x, y, name)| node(*x, *y, name)));
-                yield Step::View(View::boxed(props.clone(), children));
+                yield Step::View(View::boxed(props, children));
             }
         },
     )
@@ -169,8 +182,9 @@ fn node(x: i32, y: i32, name: &str) -> View {
 }
 
 fn on_event(camera: &Camera, event: &Event, size: Size) -> ControlFlow<()> {
-    let window = window(size);
-    let by = if let Event::Key(key) = event {
+    if let Event::Resize(..) = event {
+        camera.resize(size);
+    } else if let Event::Key(key) = event {
         if key.kind == KeyEventKind::Release {
             return ControlFlow::Continue(());
         }
@@ -181,57 +195,38 @@ fn on_event(camera: &Camera, event: &Event, size: Size) -> ControlFlow<()> {
             return ControlFlow::Break(());
         }
         if key.code == KeyCode::Home {
-            camera.center.set((camera.canvas.0 / 2, 0));
-            return ControlFlow::Continue(());
+            camera.top.set(0);
+        } else if let Some(rows) = key_scroll(key.code, size) {
+            camera.scroll(size, rows);
         }
-        key_scroll(key.code, window)
     } else if let Event::Mouse(mouse) = event {
-        camera.drag(window, *mouse);
-        wheel_scroll(mouse.kind, mouse.modifiers.contains(KeyModifiers::SHIFT))
-    } else {
-        None
-    };
-    if let Some(by) = by {
-        camera.scroll(window, by);
+        camera.drag(size, *mouse);
+        if mouse.kind == MouseEventKind::ScrollUp {
+            camera.scroll(size, -STEP);
+        } else if mouse.kind == MouseEventKind::ScrollDown {
+            camera.scroll(size, STEP);
+        }
     }
     ControlFlow::Continue(())
 }
 
-fn key_scroll(code: KeyCode, window: Size) -> Option<(i32, i32)> {
-    let page = (window.1 - STEP_Y).max(1);
+/// The rows that a key scrolls.
+fn key_scroll(code: KeyCode, size: Size) -> Option<i32> {
+    let page = (window(size).1 - STEP).max(1);
     let keys = [
-        (KeyCode::Left, 'h', (-STEP_X, 0)),
-        (KeyCode::Down, 'j', (0, STEP_Y)),
-        (KeyCode::Up, 'k', (0, -STEP_Y)),
-        (KeyCode::Right, 'l', (STEP_X, 0)),
-        (KeyCode::PageDown, ' ', (0, page)),
-        (KeyCode::PageUp, 'b', (0, -page)),
+        (KeyCode::Down, 'j', STEP),
+        (KeyCode::Up, 'k', -STEP),
+        (KeyCode::PageDown, ' ', page),
+        (KeyCode::PageUp, 'b', -page),
     ];
     keys.into_iter()
         .find(|(key, letter, _)| code == *key || code == KeyCode::Char(*letter))
-        .map(|(_, _, by)| by)
-}
-
-fn wheel_scroll(kind: MouseEventKind, shift: bool) -> Option<(i32, i32)> {
-    let wheel = [
-        (MouseEventKind::ScrollUp, (0, -STEP_Y)),
-        (MouseEventKind::ScrollDown, (0, STEP_Y)),
-        (MouseEventKind::ScrollLeft, (-STEP_X, 0)),
-        (MouseEventKind::ScrollRight, (STEP_X, 0)),
-    ];
-    let (_, (x, y)) = wheel.into_iter().find(|(wheel, _)| *wheel == kind)?;
-    // Shift turns the wheel sideways, for a mouse with one wheel.
-    Some(if shift && x == 0 {
-        (y.signum() * STEP_X, 0)
-    } else {
-        (x, y)
-    })
+        .map(|(_, _, rows)| rows)
 }
 
 #[cfg(test)]
 mod tests {
     use std::ops::ControlFlow;
-    use std::rc::Rc;
 
     use visage_tui::Signal;
     use visage_tui::runtime::{Runtime, render_frame};
@@ -241,16 +236,17 @@ mod tests {
     use visage_tui::tui::layout_state::LayoutState;
 
     use super::{Camera, on_event, screen};
-    use crate::tree::{Layout, Tree};
+    use crate::tree::Tree;
 
     const SIZE: Size = (40, 12);
 
-    fn layout(levels: u32) -> Rc<Layout> {
+    fn camera(levels: u32, size: Size) -> Camera {
         let mut count = 0;
-        Rc::new(Layout::new(&Tree::binary(levels, &mut || {
+        let tree = Tree::binary(levels, &mut || {
             count += 1;
             format!("node-{count}")
-        })))
+        });
+        Camera::new(tree, size)
     }
 
     fn press(camera: &Camera, code: KeyCode) -> ControlFlow<()> {
@@ -258,9 +254,8 @@ mod tests {
         on_event(camera, &event, SIZE)
     }
 
-    fn rows(layout: &Rc<Layout>, camera: &Camera, size: Size) -> Vec<String> {
-        let component = screen(Rc::clone(layout), camera.clone(), Signal::new(size));
-        let mut app = Runtime::terminal(component);
+    fn rows(camera: &Camera, size: Size) -> Vec<String> {
+        let mut app = Runtime::terminal(screen(camera.clone(), Signal::new(size)));
         let (_, buffer) = render_frame(&mut app, &mut LayoutState::new(), None, size.0, size.1);
         let width = usize::try_from(size.0).expect("a test screen has a small width");
         let rows = buffer.chars.chunks(width);
@@ -269,8 +264,7 @@ mod tests {
 
     #[test]
     fn a_small_tree_is_in_the_middle_of_the_window() {
-        let layout = layout(2);
-        let shown = rows(&layout, &Camera::new(&layout), (35, 20));
+        let shown = rows(&camera(2, (35, 20)), (35, 20));
         let expected = [
             "          ┌─────────────┐",
             "          │             │",
@@ -290,45 +284,64 @@ mod tests {
     }
 
     #[test]
-    fn it_opens_on_the_root_and_home_goes_back_to_it() {
-        let layout = layout(6);
-        let camera = Camera::new(&layout);
-        let first = rows(&layout, &camera, SIZE);
+    fn a_line_that_is_too_wide_continues_below_on_a_trunk() {
+        let shown = rows(&camera(2, (17, 40)), (17, 32));
+        let expected = [
+            "  └─────────────┘",
+            "         │",
+            "         │",
+            "┌────────┤",
+            "│        │",
+            "│        │",
+            "│ ┌─────────────┐",
+            "│ │             │",
+            "│ │             │",
+            "│ │   node-2    │",
+            "│ │             │",
+            "│ │             │",
+            "│ └─────────────┘",
+            "│",
+            "│",
+            "└────────┐",
+            "         │",
+            "         │",
+            "  ┌─────────────┐",
+        ];
+        assert_eq!(shown[6..6 + expected.len()], expected);
+    }
+
+    #[test]
+    fn home_goes_back_to_the_root() {
+        let camera = camera(6, SIZE);
+        let first = rows(&camera, SIZE);
         assert!(first[3].contains("node-1"), "{first:?}");
-        for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::Char('l')] {
+        for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::Char('j')] {
             assert!(press(&camera, code).is_continue());
-            assert_ne!(rows(&layout, &camera, SIZE), first);
+            assert_ne!(rows(&camera, SIZE), first);
         }
         assert!(press(&camera, KeyCode::Home).is_continue());
-        assert_eq!(rows(&layout, &camera, SIZE), first);
+        assert_eq!(rows(&camera, SIZE), first);
     }
 
     #[test]
-    fn scroll_stops_at_each_edge_and_comes_back_at_once() {
-        let layout = layout(6);
-        let camera = Camera::new(&layout);
-        let window = (40, 11);
+    fn scroll_stops_at_each_end_and_comes_back_at_once() {
+        let camera = camera(6, SIZE);
         for _ in 0..500 {
-            let _ = press(&camera, KeyCode::Right);
             let _ = press(&camera, KeyCode::Down);
         }
-        let end = (layout.width - 40, layout.height - 11);
-        assert_eq!(camera.offset(window), end);
-        let _ = press(&camera, KeyCode::Left);
+        let end = camera.layout.peek().height - 11;
+        assert_eq!(camera.offset(SIZE).1, end);
         let _ = press(&camera, KeyCode::Up);
-        assert_eq!(camera.offset(window), (end.0 - 6, end.1 - 3));
+        assert_eq!(camera.offset(SIZE).1, end - 3);
         for _ in 0..500 {
-            let _ = press(&camera, KeyCode::Char('h'));
             let _ = press(&camera, KeyCode::Char('k'));
         }
-        assert_eq!(camera.offset(window), (0, 0));
+        assert_eq!(camera.offset(SIZE).1, 0);
     }
 
     #[test]
-    fn a_drag_keeps_the_held_cell_under_the_pointer() {
-        let layout = layout(6);
-        let camera = Camera::new(&layout);
-        let window = (40, 11);
+    fn a_drag_keeps_the_held_row_under_the_pointer_and_does_not_go_sideways() {
+        let camera = camera(6, SIZE);
         let mouse = |kind, column, row| {
             let modifiers = KeyModifiers::NONE;
             let event = Event::Mouse(MouseEvent {
@@ -340,28 +353,42 @@ mod tests {
             assert!(on_event(&camera, &event, SIZE).is_continue());
         };
         let button = MouseButton::Left;
-        let (x, y) = camera.offset(window);
+        let (x, y) = camera.offset(SIZE);
 
         mouse(MouseEventKind::Drag(button), 1, 1);
-        assert_eq!(camera.offset(window), (x, y), "nothing is held yet");
+        assert_eq!(camera.offset(SIZE), (x, y), "nothing is held yet");
 
         mouse(MouseEventKind::Down(button), 20, 5);
-        mouse(MouseEventKind::Drag(button), 12, 3);
-        assert_eq!(camera.offset(window), (x + 8, y + 2));
-        // Past the top edge, and back.
+        mouse(MouseEventKind::Drag(button), 2, 3);
+        assert_eq!(camera.offset(SIZE), (x, y + 2));
+        // Past the top, and back.
         mouse(MouseEventKind::Drag(button), 30, 10);
-        assert_eq!(camera.offset(window), (x - 10, 0));
+        assert_eq!(camera.offset(SIZE), (x, 0));
         mouse(MouseEventKind::Drag(button), 12, 3);
-        assert_eq!(camera.offset(window), (x + 8, y + 2));
+        assert_eq!(camera.offset(SIZE), (x, y + 2));
 
         mouse(MouseEventKind::Up(button), 12, 3);
         mouse(MouseEventKind::Drag(button), 0, 0);
-        assert_eq!(camera.offset(window), (x + 8, y + 2), "the drag is over");
+        assert_eq!(camera.offset(SIZE), (x, y + 2), "the drag is over");
+    }
+
+    #[test]
+    fn a_new_width_makes_a_new_layout_and_keeps_the_first_node_in_place() {
+        let camera = camera(6, SIZE);
+        let (index, row) = (20, 4);
+        camera.top.set(camera.layout.peek().nodes[index].1 - row);
+        let name = format!("node-{}", index + 1);
+        assert!(rows(&camera, SIZE)[7].contains(&name));
+        for width in [120, 60, 30] {
+            let _ = on_event(&camera, &Event::Resize(0, 0), (width, 12));
+            assert!(camera.layout.peek().width <= width);
+            assert!(rows(&camera, (width, 12))[7].contains(&name), "{width}");
+        }
     }
 
     #[test]
     fn q_and_escape_quit() {
-        let camera = Camera::new(&layout(1));
+        let camera = camera(1, SIZE);
         assert!(press(&camera, KeyCode::Char('q')).is_break());
         assert!(press(&camera, KeyCode::Esc).is_break());
         assert!(press(&camera, KeyCode::Enter).is_continue());
