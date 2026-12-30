@@ -17,6 +17,9 @@ const FIGURE_AT: (i32, i32) = (5, 5);
 const HAT_AT: (i32, i32) = (5, 0);
 const PROP_AT: (i32, i32) = (0, 0);
 
+/// The looks to choose from, for each role.
+pub const VARIATIONS: usize = 4;
+
 /// What an agent does in its graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
@@ -34,9 +37,8 @@ pub enum Role {
     Operator,
 }
 
-/// Art is rows of letters: see [`Look::color`].
+/// Art is rows of letters: see [`Role::color`].
 struct Look {
-    body: Color,
     hat: &'static [&'static str],
     prop: &'static [&'static str],
 }
@@ -73,122 +75,388 @@ impl Role {
         }
     }
 
-    fn look(self) -> Look {
+    fn body(self) -> Color {
         match self {
-            Self::Default => Look {
-                body: Color::White,
-                hat: &[],
-                prop: &[
-                    "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.",
-                    "WWWW.", "WWWW.", "WWWW.", "WWWW.",
-                ],
-            },
-            Self::Leader => Look {
-                body: Color::Yellow,
-                hat: &[".......", ".......", "..Y..Y.", "..YYYY.", "..YrrY."],
-                prop: &[
-                    ".....", "RRRRw", ".RRRw", "RRRRw", "....w", "....w", "....w", "....w",
-                    "....w", "....w", "....w", "....w",
-                ],
-            },
-            Self::Worker => Look {
-                body: Color::Blue,
-                hat: &[".......", ".......", "...YY..", "..YYYY.", ".yyyyyy"],
-                prop: &[
-                    ".....", ".....", ".....", ".....", ".wwww", ".wwww", "..yy.", "..yyy",
-                    "..yy.", "..yy.",
-                ],
-            },
-            Self::Advisor => Look {
-                body: Color::Magenta,
-                hat: &["....B..", "...BB..", "...BY..", "..BBBB.", ".bbbbbb"],
-                prop: &[
-                    ".....", ".....", ".....", ".....", ".CCC.", "CWCCC", "CCCCC", "CCCCC",
-                    ".CCC.", "..y..", "..y..", ".yyy.",
-                ],
-            },
-            Self::Researcher => Look {
-                body: Color::Cyan,
-                hat: &[".......", ".......", "...ww..", "..yyyy.", ".wwwwww"],
-                prop: &[
-                    ".....", ".....", ".www.", "wBBBw", "wBWBw", "wBBBw", ".www.", "...yy",
-                ],
-            },
-            Self::Architect => Look {
-                body: Color::BrightMagenta,
-                hat: &[".......", ".......", "....r..", "..rrrrr", "..rrrr."],
-                prop: &[
-                    ".....", ".....", ".....", "bbbbb", "bbWbb", "bWWWb", "bWbWb", "bWbWb",
-                    "bbbbb", "w...w", "w...w", "w...w",
-                ],
-            },
-            Self::Reviewer => Look {
-                body: Color::Red,
-                hat: &[
-                    ".......", ".......", ".......", "...WW..", "..WWWW.", "..W..W.", "..W..W.",
-                ],
-                prop: &[
-                    ".....", ".....", "..KK.", "..rr.", "..rr.", "..rr.", "..rr.", "..rrr",
-                    "..rr.", "..ww.", "...w.", "RRRR.",
-                ],
-            },
-            Self::Tester => Look {
-                body: Color::Green,
-                hat: &[".......", ".......", ".......", "...oo..", "..CWCC."],
-                prop: &[
-                    ".....", ".....", ".....", ".www.", ".w.w.", ".w.w.", "w...w", "wMMMw",
-                    "wMWMw", "wMMMw", "wMMMw", ".www.",
-                ],
-            },
-            Self::Security => Look {
-                body: Color::BrightBlack,
-                hat: &[
-                    ".......", "...rr..", "...r...", "...ww..", "..wwww.", "..wKKw.",
-                ],
-                prop: &[
-                    ".....", ".....", ".....", ".....", "wwwww", "wBBBw", "wBYBw", "wYYYw",
-                    "wBYBw", "wBBBw", ".wBw.", "..w..",
-                ],
-            },
-            Self::Writer => Look {
-                body: Color::BrightYellow,
-                hat: &[".......", ".......", ".....r.", "..ggrr.", ".GGGGGG"],
-                prop: &[
-                    ".....", ".....", ".....", "yyyyy", ".www.", ".KKw.", ".www.", ".KKK.",
-                    ".www.", ".Kww.", ".www.", "yyyyy",
-                ],
-            },
-            Self::Operator => Look {
-                body: Color::BrightBlue,
-                hat: &[
-                    ".......", ".......", ".......", "..wwww.", "..woow.", "..roor.",
-                ],
-                prop: &[
-                    ".....", ".....", ".....", ".w.w.", ".w.w.", ".www.", "..w..", "..www",
-                    "..w..", "..w..", ".www.",
-                ],
-            },
+            Self::Default => Color::White,
+            Self::Leader => Color::Yellow,
+            Self::Worker => Color::Blue,
+            Self::Advisor => Color::Magenta,
+            Self::Researcher => Color::Cyan,
+            Self::Architect => Color::BrightMagenta,
+            Self::Reviewer => Color::Red,
+            Self::Tester => Color::Green,
+            Self::Security => Color::BrightBlack,
+            Self::Writer => Color::BrightYellow,
+            Self::Operator => Color::BrightBlue,
         }
     }
 
-    /// The mascot when it stands still.
-    #[must_use]
-    pub fn portrait(self) -> Pixels {
-        let look = self.look();
-        let mut pixels = Pixels::new(WIDTH, HEIGHT);
-        look.stamp(&mut pixels, look.prop, PROP_AT);
-        look.stamp(&mut pixels, FIGURE, FIGURE_AT);
-        look.stamp(&mut pixels, look.hat, HAT_AT);
-        pixels
+    #[expect(
+        clippy::too_many_lines,
+        reason = "it is a table, with one entry for each role"
+    )]
+    fn looks(self) -> [Look; VARIATIONS] {
+        match self {
+            Self::Default => [
+                Look {
+                    hat: &[],
+                    prop: &[
+                        "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.",
+                        "WWWW.", "WWWW.", "WWWW.", "WWWW.",
+                    ],
+                },
+                Look {
+                    hat: &[],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "KKKKK", "KGKKK", "KKGKK", "KKKKK",
+                        "..K..", "..K..", ".KKK.",
+                    ],
+                },
+                Look {
+                    hat: &[],
+                    prop: &[
+                        ".....", ".....", ".....", ".bbb.", "bbbbb", "bWbWb", "bbbbb", ".bbbb",
+                        ".b...",
+                    ],
+                },
+                Look {
+                    hat: &[],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", ".....", ".....", "yyyyy",
+                        "yYYYy", "yYyYy", "yYYYy", "yyyyy",
+                    ],
+                },
+            ],
+            Self::Leader => [
+                Look {
+                    hat: &[".......", ".......", "..Y..Y.", "..YYYY.", "..YrrY."],
+                    prop: &[
+                        ".....", "RRRRw", ".RRRw", "RRRRw", "....w", "....w", "....w", "....w",
+                        "....w", "....w", "....w", "....w",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "..WWWW.", ".WWYWWW", "..KKKK."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", "w....", "wwr..", "wwwrr",
+                        "wwr..", "w....",
+                    ],
+                },
+                Look {
+                    hat: &[".......", "..KKKK.", "..KKKK.", "..rrrr.", ".KKKKKK"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".KKK.", "yWWWy", "yKKWy", "yWWWy",
+                        "yKKWy", "yWWWy", "yyyyy",
+                    ],
+                },
+                Look {
+                    hat: &[
+                        ".......", ".......", ".......", "..G..G.", "..GooG.", "..GooG.",
+                    ],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "YYWYY", "YYWYY", ".YYY.", "..YYY",
+                        "..Y..", "..Y..", ".yyy.", ".yyy.",
+                    ],
+                },
+            ],
+            Self::Worker => [
+                Look {
+                    hat: &[".......", ".......", "...YY..", "..YYYY.", ".yyyyyy"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".wwww", ".wwww", "..yy.", "..yyy",
+                        "..yy.", "..yy.",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "..RRRR.", "RRRRRR."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", ".....", ".www.", ".w.ww",
+                        "rrrrr", "rrYrr", "rrrrr", "rrrrr",
+                    ],
+                },
+                Look {
+                    hat: &[
+                        ".......", ".......", ".......", "..KKKK.", "..KYYK.", "..KKKK.",
+                    ],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "Y.Y..", ".YY..", "YRY..", ".Kwww",
+                        "...w.",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", "..rrrrr"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", ".....", ".....", "rrwrr",
+                        "wwwww", "rwrrr", "wwwww", "rrwrr",
+                    ],
+                },
+            ],
+            Self::Advisor => [
+                Look {
+                    hat: &["....B..", "...BB..", "...BY..", "..BBBB.", ".bbbbbb"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".CCC.", "CWCCC", "CCCCC", "CCCCC",
+                        ".CCC.", "..y..", "..y..", ".yyy.",
+                    ],
+                },
+                Look {
+                    hat: &[
+                        ".......", ".......", ".......", "...bb..", "..bbbb.", "..boob.", "..b..b.",
+                    ],
+                    prop: &[
+                        ".....", ".CCC.", ".CWC.", ".CCC.", "..y..", "..y..", "..y..", "..yyy",
+                        "..y..", "..y..", "..y..", "..y..",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", ".KKKKKK", ".YKKKK."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", ".....", ".....", "rrrrr",
+                        "GGGG.", "bbbbb", "YYYY.", "rrrrr",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "...WW..", "..WYYW.", "..WWWW."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "..Y..", "YYYYY", "Y.Y.Y", "wwyww",
+                        "..y..", "..y..", "..y..", ".yyy.",
+                    ],
+                },
+            ],
+            Self::Researcher => [
+                Look {
+                    hat: &[".......", ".......", "...ww..", "..yyyy.", ".wwwwww"],
+                    prop: &[
+                        ".....", ".....", ".www.", "wBBBw", "wBWBw", "wBBBw", ".www.", "...yy",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "...yy..", "..yyyy.", ".yyKKyy"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", "WWbWW", "WKbKW", "WWbWW",
+                        "WKbKW", "bbbbb",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", "..YKKK."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "ggGBB", "gGyBB", "gryGB", "gGGyy",
+                        "BGGgg",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "..GGGG.", ".GGGGGG"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "CC...", "wwy..", ".wyy.", "..yyy",
+                        "..w..", ".w.w.", ".w.w.", "w...w",
+                    ],
+                },
+            ],
+            Self::Architect => [
+                Look {
+                    hat: &[".......", ".......", "....r..", "..rrrrr", "..rrrr."],
+                    prop: &[
+                        ".....", ".....", ".....", "bbbbb", "bbWbb", "bWWWb", "bWbWb", "bWbWb",
+                        "bbbbb", "w...w", "w...w", "w...w",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "...WW..", "..WWWW.", ".WWWWWW"],
+                    prop: &[
+                        ".....", ".....", ".....", "..y..", ".yyy.", ".w.w.", ".w.w.", ".w.ww",
+                        "w...w", "w...w", "w...w",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", "..WKKW."],
+                    prop: &[
+                        ".....", ".....", ".....", "y....", "yy...", "yyy..", "y.yy.", "yyyyy",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "..KKKK.", "..rrrr.", ".KKKKKK"],
+                    prop: &[
+                        ".....", "..w..", "..w..", ".www.", ".wYw.", ".www.", ".wYw.", "wwwww",
+                        "wYwYw", "wwwww", "wYwYw", "wwwww",
+                    ],
+                },
+            ],
+            Self::Reviewer => [
+                Look {
+                    hat: &[
+                        ".......", ".......", ".......", "...WW..", "..WWWW.", "..W..W.", "..W..W.",
+                    ],
+                    prop: &[
+                        ".....", ".....", "..KK.", "..rr.", "..rr.", "..rr.", "..rr.", "..rrr",
+                        "..rr.", "..ww.", "...w.", "RRRR.",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", ".GGGoo."],
+                    prop: &[
+                        ".....", ".....", ".....", "WWWWW", "WGKKW", "WWWWW", "WRKKW", "WWWWW",
+                        "WGKKW", "WWWWW",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", "..KooK."],
+                    prop: &[
+                        ".....", ".....", ".....", "KKKKK", "KGGGK", "KGGKK", "KRRKK", "KRRRK",
+                        "KGGKK", "KKKKK",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", ".KKKKKK", "..KKKK."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", "yyy..", "yyy..", "yyyyy",
+                        "yyy..", "yyy..", ".....", "KKKK.",
+                    ],
+                },
+            ],
+            Self::Tester => [
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", "..CWCC."],
+                    prop: &[
+                        ".....", ".....", ".....", ".www.", ".w.w.", ".w.w.", "w...w", "wMMMw",
+                        "wMWMw", "wMMMw", "wMMMw", ".www.",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "..RRRR.", "..RWWR."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".....", "r...r", ".KKK.", "rRKRr",
+                        ".RKR.", "rRKRr", ".RKR.", "r...r",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "...MM..", "...MM..", "...MM.."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "...Y.", "..w..", ".KKK.", "KKWKK",
+                        "KKKKK", "KKKKK", ".KKK.",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "..CCCC.", "..CCCC."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "w.w.w", "r.Y.B", "r.Y.B", "yyyyy",
+                        "r.Y.B", "yyyyy",
+                    ],
+                },
+            ],
+            Self::Security => [
+                Look {
+                    hat: &[
+                        ".......", "...rr..", "...r...", "...ww..", "..wwww.", "..wKKw.",
+                    ],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "wwwww", "wBBBw", "wBYBw", "wYYYw",
+                        "wBYBw", "wBBBw", ".wBw.", "..w..",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "..BBBB.", ".BBYYBB", "..bbbb."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".www.", ".w.w.", "YYYYY", "YYkYY",
+                        "YYkYY", "YYYYY",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...oo..", "..rrrrr"],
+                    prop: &[
+                        "..W..", "..W..", "..W..", "..W..", "..W..", "..W..", ".yyy.", "..rrr",
+                        "..r..",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "..yyyy.", "..wwww.", ".yyyyyy"],
+                    prop: &[
+                        ".....", ".....", ".....", ".YYY.", ".Y.Y.", ".YYY.", "..Y..", "..YYY",
+                        "..Y..", ".YY..", "..Y..", ".YY..",
+                    ],
+                },
+            ],
+            Self::Writer => [
+                Look {
+                    hat: &[".......", ".......", ".....r.", "..ggrr.", ".GGGGGG"],
+                    prop: &[
+                        ".....", ".....", ".....", "yyyyy", ".www.", ".KKw.", ".www.", ".KKK.",
+                        ".www.", ".Kww.", ".www.", "yyyyy",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "....b..", "..bbbbb", "..bbbb."],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", ".WWW.", ".WKW.", ".WWW.", "KKKKK",
+                        "KwKwK", "KKKKK", "w...w", "w...w",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "...rr..", "..rrrr."],
+                    prop: &[
+                        ".....", ".....", "..MM.", "..ww.", "..yy.", "..yy.", "..yy.", "..yyy",
+                        "..yy.", "..WW.", "..K..",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "..KKKK.", "..KWWK.", ".KKKKKK"],
+                    prop: &[
+                        ".....", ".....", ".....", ".....", "WWWWW", "WKKKW", "WWWWW", "WKWKW",
+                        "WWWKW", "WKWKW", "WWWWW",
+                    ],
+                },
+            ],
+            Self::Operator => [
+                Look {
+                    hat: &[
+                        ".......", ".......", ".......", "..wwww.", "..woow.", "..roor.",
+                    ],
+                    prop: &[
+                        ".....", ".....", ".....", ".w.w.", ".w.w.", ".www.", "..w..", "..www",
+                        "..w..", "..w..", ".www.",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "..gggg.", "..ggggg"],
+                    prop: &[
+                        ".....", ".....", ".....", "KKKKK", "KGKRK", "KKKKK", "KGKGK", "KKKKK",
+                        "KYKGK", "KKKKK", "KGKGK", "KKKKK",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", ".......", "..WWWW.", "..WCCW."],
+                    prop: &[
+                        ".....", "..r..", ".rrr.", ".WWW.", ".WCW.", ".WWW.", ".WWW.", "rWWWr",
+                        "rWWWr", ".YRY.", "..Y..",
+                    ],
+                },
+                Look {
+                    hat: &[".......", ".......", "...R...", "...w...", "..wwww."],
+                    prop: &[
+                        ".....", ".....", ".....", "w...r", "ww.w.", "wwww.", ".www.", "..www",
+                        "..K..", "..K..", ".KKK.", "KKKKK",
+                    ],
+                },
+            ],
+        }
     }
-}
 
-impl Look {
+    /// Each variation of the mascot when it stands still.
+    #[must_use]
+    pub fn portraits(self) -> [Pixels; VARIATIONS] {
+        self.looks().map(|look| {
+            let mut pixels = Pixels::new(WIDTH, HEIGHT);
+            self.stamp(&mut pixels, look.prop, PROP_AT);
+            self.stamp(&mut pixels, FIGURE, FIGURE_AT);
+            self.stamp(&mut pixels, look.hat, HAT_AT);
+            pixels
+        })
+    }
+
     /// The color of a letter: small for a normal color, and a capital for its bright
     /// one. A letter that is not here is not drawn.
-    fn color(&self, letter: char) -> Color {
+    fn color(self, letter: char) -> Color {
         match letter {
-            'o' => self.body,
+            'o' => self.body(),
             'k' => Color::Black,
             'r' => Color::Red,
             'g' => Color::Green,
@@ -209,7 +477,7 @@ impl Look {
     }
 
     /// Draws the art over the picture, with its top-left pixel at `(left, top)`.
-    fn stamp(&self, pixels: &mut Pixels, art: &[&str], (left, top): (i32, i32)) {
+    fn stamp(self, pixels: &mut Pixels, art: &[&str], (left, top): (i32, i32)) {
         for (y, row) in (top..).zip(art) {
             for (x, letter) in (left..).zip(row.chars()) {
                 let color = self.color(letter);
@@ -230,20 +498,21 @@ mod tests {
     #[test]
     fn all_art_fits_in_the_picture_and_has_only_known_letters() {
         for role in Role::ALL {
-            let look = role.look();
-            let parts = [
-                (look.hat, HAT_AT),
-                (look.prop, PROP_AT),
-                (FIGURE, FIGURE_AT),
-            ];
-            for (art, (left, top)) in parts {
-                let bottom = top + i32::try_from(art.len()).unwrap();
-                assert!(bottom <= i32::from(HEIGHT), "{role:?}");
-                for row in art {
-                    let right = left + i32::try_from(row.len()).unwrap();
-                    assert!(right <= i32::from(WIDTH), "{role:?}: {row}");
-                    for letter in row.chars().filter(|letter| *letter != '.') {
-                        assert_ne!(look.color(letter), Color::Inherit, "{letter}");
+            for look in role.looks() {
+                let parts = [
+                    (look.hat, HAT_AT),
+                    (look.prop, PROP_AT),
+                    (FIGURE, FIGURE_AT),
+                ];
+                for (art, (left, top)) in parts {
+                    let bottom = top + i32::try_from(art.len()).unwrap();
+                    assert!(bottom <= i32::from(HEIGHT), "{role:?}");
+                    for row in art {
+                        let right = left + i32::try_from(row.len()).unwrap();
+                        assert!(right <= i32::from(WIDTH), "{role:?}: {row}");
+                        for letter in row.chars().filter(|letter| *letter != '.') {
+                            assert_ne!(role.color(letter), Color::Inherit, "{letter}");
+                        }
                     }
                 }
             }
@@ -252,23 +521,20 @@ mod tests {
 
     #[test]
     fn each_mascot_has_its_own_shape_and_a_hand_that_nothing_covers() {
-        let drawn = Role::ALL.map(|role| {
-            let pixels = role.portrait();
-            let hand = (FIGURE_AT.0, FIGURE_AT.1 + 2);
-            assert_eq!(pixels.get(hand.0, hand.1), role.look().body, "{role:?}");
-            // Without colors: a theme can make two of them look the same.
-            let cells =
-                (0..i32::from(HEIGHT)).flat_map(|y| (0..i32::from(WIDTH)).map(move |x| (x, y)));
-            cells
-                .map(|(x, y)| pixels.get(x, y) != Color::Inherit)
-                .collect::<Vec<_>>()
-        });
-        for (index, shape) in drawn.iter().enumerate() {
-            assert!(
-                !drawn[index + 1..].contains(shape),
-                "{:?}",
-                Role::ALL[index]
-            );
+        let mut shapes = Vec::new();
+        for role in Role::ALL {
+            for (index, pixels) in role.portraits().iter().enumerate() {
+                let hand = (FIGURE_AT.0, FIGURE_AT.1 + 2);
+                assert_eq!(pixels.get(hand.0, hand.1), role.body(), "{role:?}");
+                // Without colors: a theme can make two of them look the same.
+                let cells =
+                    (0..i32::from(HEIGHT)).flat_map(|y| (0..i32::from(WIDTH)).map(move |x| (x, y)));
+                let shape: Vec<bool> = cells
+                    .map(|(x, y)| pixels.get(x, y) != Color::Inherit)
+                    .collect();
+                assert!(!shapes.contains(&shape), "{role:?} {index}");
+                shapes.push(shape);
+            }
         }
     }
 }
