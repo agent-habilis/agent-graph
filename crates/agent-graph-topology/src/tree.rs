@@ -1,13 +1,33 @@
 //! A tree, and where its nodes and lines go. Positions are terminal cells.
 
-/// The columns and rows of a node: its name, with a border.
+/// The columns of a node with enough room, and the least that a node can have.
 pub(crate) const NODE_WIDTH: u16 = 15;
-pub(crate) const NODE_HEIGHT: u16 = 3;
 const WIDTH: i32 = NODE_WIDTH as i32;
+const MIN_WIDTH: i32 = 5;
+/// The rows of a node: its name, with a border.
+pub(crate) const NODE_HEIGHT: u16 = 3;
 const HEIGHT: i32 = NODE_HEIGHT as i32;
+
 /// The free cells between two siblings, and between two lines of nodes.
-const GAP_X: i32 = 3;
-const GAP_Y: i32 = 5;
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Gaps {
+    x: i32,
+    y: i32,
+}
+
+impl Gaps {
+    pub(crate) const WIDE: Self = Self { x: 3, y: 5 };
+    /// For a small window.
+    pub(crate) const TIGHT: Self = Self { x: 1, y: 3 };
+
+    /// The columns of these widths side by side.
+    fn row_width(self, widths: impl Iterator<Item = i32>) -> i32 {
+        widths
+            .reduce(|total, width| total + self.x + width)
+            .unwrap_or(0)
+    }
+}
+
 /// The columns at the left of children in more than one line: the trunk that
 /// goes down to each line, and a free column.
 const TRUNK: i32 = 2;
@@ -35,17 +55,11 @@ impl Tree {
     }
 
     /// The columns that the tree takes with all siblings side by side.
-    fn natural_width(&self) -> i32 {
-        let children = self.children.iter().map(Self::natural_width);
-        row_width(children).max(WIDTH)
+    fn natural_width(&self, gaps: Gaps) -> i32 {
+        let children = self.children.iter();
+        gaps.row_width(children.map(|child| child.natural_width(gaps)))
+            .max(WIDTH)
     }
-}
-
-/// The columns of these widths side by side.
-fn row_width(widths: impl Iterator<Item = i32>) -> i32 {
-    widths
-        .reduce(|total, width| total + GAP_X + width)
-        .unwrap_or(0)
 }
 
 /// A node of the tree, with its top-left cell.
@@ -53,6 +67,7 @@ fn row_width(widths: impl Iterator<Item = i32>) -> i32 {
 pub(crate) struct Node {
     pub(crate) x: i32,
     pub(crate) y: i32,
+    pub(crate) width: i32,
     /// The root has level 0.
     pub(crate) level: usize,
     pub(crate) name: String,
@@ -81,20 +96,21 @@ pub(crate) struct Layout {
 
 impl Layout {
     /// Puts siblings side by side if they fit in `max_width` columns, and in more
-    /// than one line under their parent if not. Only a window that is too narrow
-    /// for one node and its trunks makes it wider than `max_width`.
-    pub(crate) fn new(tree: &Tree, max_width: i32) -> Self {
-        let child_width = if tree.natural_width() <= max_width {
+    /// than one line under their parent if not. A node gets
+    /// narrower when it has no room for its full width.
+    pub(crate) fn new(tree: &Tree, max_width: i32, gaps: Gaps) -> Self {
+        let child_width = if tree.children.is_empty() || tree.natural_width(gaps) <= max_width {
             max_width
         } else {
             max_width - TRUNK
         };
         let mut lines: Vec<Vec<Self>> = Vec::new();
         for child in &tree.children {
-            let child = Self::new(child, child_width);
+            let child = Self::new(child, child_width, gaps);
             match lines.last_mut() {
                 Some(line)
-                    if row_width(line.iter().map(|layout| layout.width).chain([child.width]))
+                    if gaps
+                        .row_width(line.iter().map(|layout| layout.width).chain([child.width]))
                         <= child_width =>
                 {
                     line.push(child);
@@ -102,40 +118,44 @@ impl Layout {
                 _ => lines.push(vec![child]),
             }
         }
-        Self::join(&tree.name, lines)
+        Self::join(&tree.name, child_width.clamp(MIN_WIDTH, WIDTH), lines, gaps)
     }
 
     /// A node over the lines of its children.
-    fn join(name: &str, lines: Vec<Vec<Self>>) -> Self {
+    fn join(name: &str, node_width: i32, lines: Vec<Vec<Self>>, gaps: Gaps) -> Self {
         let left = if lines.len() > 1 { TRUNK } else { 0 };
         let widths = lines
             .iter()
-            .map(|line| row_width(line.iter().map(|child| child.width)));
-        let inner = widths.max().unwrap_or(0).max(WIDTH);
+            .map(|line| gaps.row_width(line.iter().map(|child| child.width)));
+        let inner = widths.max().unwrap_or(0).max(node_width);
         // Over the middle of the first line, so the line down to it has no kink.
-        let center = lines.first().map_or(WIDTH / 2, |line| {
+        let center = lines.first().map_or(node_width / 2, |line| {
             let last = &line[line.len() - 1];
-            let line_width = row_width(line.iter().map(|child| child.width));
+            let line_width = gaps.row_width(line.iter().map(|child| child.width));
             let last_center = line_width - last.width + last.center;
             left + (inner - line_width) / 2 + i32::midpoint(line[0].center, last_center)
         });
+        // In a very narrow tree the child can be too near the edge for that.
+        let half = node_width / 2;
+        let center = center.clamp(left + half, left + inner - node_width + half);
         let mut joined = Self {
             width: left + inner,
             height: HEIGHT,
             center,
             nodes: vec![Node {
-                x: center - WIDTH / 2,
+                x: center - node_width / 2,
                 y: 0,
+                width: node_width,
                 level: 0,
                 name: name.to_owned(),
             }],
             edges: Vec::new(),
         };
-        let first_bus = HEIGHT + GAP_Y / 2;
+        let first_bus = HEIGHT + gaps.y / 2;
         for (index, line) in lines.into_iter().enumerate() {
-            let bus = joined.height + GAP_Y / 2;
-            let top = joined.height + GAP_Y;
-            let line_width = row_width(line.iter().map(|child| child.width));
+            let bus = joined.height + gaps.y / 2;
+            let top = joined.height + gaps.y;
+            let line_width = gaps.row_width(line.iter().map(|child| child.width));
             let mut x = left + (inner - line_width) / 2;
             for child in line {
                 let mut points = vec![(center, HEIGHT), (center, first_bus)];
@@ -147,7 +167,7 @@ impl Layout {
                 joined.height = joined.height.max(top + child.height);
                 let width = child.width;
                 joined.append(child, x, top);
-                x += width + GAP_X;
+                x += width + gaps.x;
             }
         }
         joined
@@ -158,6 +178,7 @@ impl Layout {
         self.nodes.extend(nodes.map(|node| Node {
             x: node.x + x,
             y: node.y + y,
+            width: node.width,
             level: node.level + 1,
             name: node.name,
         }));
@@ -177,7 +198,7 @@ impl Layout {
 
 #[cfg(test)]
 mod tests {
-    use super::{HEIGHT, Layout, Tree, WIDTH};
+    use super::{Gaps, HEIGHT, Layout, MIN_WIDTH, Tree, WIDTH};
 
     fn binary(levels: u32, max_width: i32) -> Layout {
         let mut count = 0;
@@ -185,7 +206,7 @@ mod tests {
             count += 1;
             count.to_string()
         });
-        Layout::new(&tree, max_width)
+        Layout::new(&tree, max_width, Gaps::WIDE)
     }
 
     fn places(layout: &Layout) -> Vec<(i32, i32)> {
@@ -248,26 +269,48 @@ mod tests {
             name: "root".to_owned(),
             children: ["a", "b", "c", "d", "e"].map(leaf).into(),
         };
-        let rows: Vec<i32> = Layout::new(&tree, 40).nodes.iter().map(|it| it.y).collect();
+        let rows: Vec<i32> = Layout::new(&tree, 40, Gaps::WIDE)
+            .nodes
+            .iter()
+            .map(|it| it.y)
+            .collect();
         assert_eq!(rows, [0, 8, 8, 16, 16, 24]);
     }
 
     #[test]
+    fn a_node_gets_narrower_only_without_room_for_its_full_width() {
+        let widths = |max_width| {
+            let nodes = binary(2, max_width).nodes;
+            nodes.iter().map(|node| node.width).collect::<Vec<_>>()
+        };
+        assert_eq!(widths(17), [WIDTH, WIDTH, WIDTH]);
+        assert_eq!(widths(12), [10, 10, 10]);
+        assert_eq!(widths(1), [MIN_WIDTH, MIN_WIDTH, MIN_WIDTH]);
+    }
+
+    #[test]
     fn at_each_width_the_tree_fits_and_no_wire_or_node_covers_a_node() {
-        for max_width in 25..620 {
-            let layout = binary(6, max_width);
+        let mut count = 0;
+        let tree = Tree::binary(6, &mut || {
+            count += 1;
+            count.to_string()
+        });
+        for (max_width, gaps) in (15..620).flat_map(|it| [(it, Gaps::WIDE), (it, Gaps::TIGHT)]) {
+            let layout = Layout::new(&tree, max_width, gaps);
             assert!(layout.width <= max_width, "{} > {max_width}", layout.width);
             assert_eq!((layout.nodes.len(), layout.edges.len()), (63, 62));
-            for (index, &(x, y)) in places(&layout).iter().enumerate() {
-                assert!(x >= 0 && x + WIDTH <= layout.width);
+            for (index, node) in layout.nodes.iter().enumerate() {
+                let (x, y, width) = (node.x, node.y, node.width);
+                assert!(x >= 0 && x + width <= layout.width);
                 assert!(y >= 0 && y + HEIGHT <= layout.height);
-                for (other_x, other_y) in &places(&layout)[index + 1..] {
-                    assert!((x - other_x).abs() >= WIDTH || (y - other_y).abs() >= HEIGHT);
+                for other in &layout.nodes[index + 1..] {
+                    let beside = x + width <= other.x || other.x + other.width <= x;
+                    assert!(beside || (y - other.y).abs() >= HEIGHT);
                 }
                 for pair in layout.edges.iter().flat_map(|edge| edge.points.windows(2)) {
                     let (from, to) = (pair[0].min(pair[1]), pair[0].max(pair[1]));
                     let apart = to.0 < x
-                        || from.0 >= x + WIDTH
+                        || from.0 >= x + width
                         || from.1.max(to.1) < y
                         || from.1.min(to.1) >= y + HEIGHT;
                     assert!(apart, "width {max_width}: {pair:?} covers ({x}, {y})");

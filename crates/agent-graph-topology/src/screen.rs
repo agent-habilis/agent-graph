@@ -14,11 +14,16 @@ use visage_tui::{
 };
 
 use crate::names::Names;
-use crate::tree::{Edge, Layout, NODE_HEIGHT, NODE_WIDTH, Node, Tree};
+use crate::tree::{Edge, Gaps, Layout, NODE_HEIGHT, Node, Tree};
 
 /// 63 nodes: higher than any window, also a wide one.
 const LEVELS: u32 = 6;
-const HELP: &str = " q: quit   Home: root   scroll: drag, wheel, j/k, PgUp/PgDn";
+/// The first one that fits in the window is shown.
+const HELP: [&str; 3] = [
+    " q: quit   Home: root   scroll: drag, wheel, j/k, PgUp/PgDn",
+    " q: quit   j/k, wheel: scroll",
+    " q: quit",
+];
 const HELP_HEIGHT: i32 = 1;
 /// The rows of one key press or one wheel step.
 const STEP: i32 = 3;
@@ -58,7 +63,7 @@ struct Camera {
 impl Camera {
     fn new(tree: Tree, size: Size) -> Self {
         Self {
-            layout: Signal::new(Rc::new(Layout::new(&tree, size.0))),
+            layout: Signal::new(Rc::new(Layout::new(&tree, size.0, gaps(size)))),
             tree: Rc::new(tree),
             top: Signal::new(0),
             held: Signal::new(None),
@@ -83,7 +88,7 @@ impl Camera {
     /// where it is.
     fn resize(&self, size: Size) {
         let old = self.layout.peek();
-        let new = Layout::new(&self.tree, size.0);
+        let new = Layout::new(&self.tree, size.0, gaps(size));
         let top = self.top.peek();
         let below = old.nodes.iter().enumerate();
         let first = below
@@ -121,6 +126,21 @@ impl Camera {
     }
 }
 
+/// Less free space in a small window, such as a phone, so that more nodes fit.
+fn gaps(size: Size) -> Gaps {
+    if size.0 < 60 || size.1 < 30 {
+        Gaps::TIGHT
+    } else {
+        Gaps::WIDE
+    }
+}
+
+fn help(size: Size) -> &'static str {
+    let width = usize::try_from(size.0).unwrap_or(0);
+    let fits = HELP.into_iter().find(|text| text.len() <= width);
+    fits.unwrap_or("")
+}
+
 /// The part of the terminal that shows the tree.
 fn window(size: Size) -> Size {
     (size.0, (size.1 - HELP_HEIGHT).max(0))
@@ -136,7 +156,7 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
                     scroll: camera.offset(size.get()),
                     ..BoxProps::default()
                 };
-                let help = TextProps {
+                let help_look = TextProps {
                     attrs: Attrs::DIM,
                     ..TextProps::default()
                 };
@@ -149,7 +169,7 @@ fn screen(camera: Camera, size: Signal<Size>) -> ComponentBox {
                     },
                     vec![
                         View::boxed(window, vec![tree]),
-                        View::styled_text(help, HELP),
+                        View::styled_text(help_look, help(size.get())),
                     ],
                 ));
             }
@@ -254,7 +274,7 @@ fn square(node: &Node) -> View {
     let look = &LOOKS[node.level % LOOKS.len()];
     let props = BoxProps {
         at: Some((node.x, node.y)),
-        width: Some(NODE_WIDTH),
+        width: u16::try_from(node.width).ok(),
         height: Some(NODE_HEIGHT),
         border: Border::Single,
         border_fg: look.border,
@@ -325,7 +345,7 @@ mod tests {
     };
     use visage_tui::tui::layout_state::LayoutState;
 
-    use super::{Camera, on_event, screen};
+    use super::{Camera, HELP, on_event, screen};
     use crate::tree::Tree;
 
     const SIZE: Size = (40, 12);
@@ -356,42 +376,40 @@ mod tests {
     fn a_small_tree_is_in_the_middle_of_the_window() {
         let shown = rows(&camera(2, (35, 12)), (35, 12));
         let expected = [
+            "",
             "          ┌─────────────┐",
             "          │   node-1    │",
             "          └─────────────┘",
             "                 ○",
-            "                 │",
-            "        ┌────────┴────────┐",
-            "        │                 │",
-            "        ▼                 ▼",
-            " ┌─────────────┐   ┌─────────────┐",
-            " │   node-2    │   │   node-3    │",
-            " └─────────────┘   └─────────────┘",
+            "         ┌───────┴───────┐",
+            "         ▼               ▼",
+            "  ┌─────────────┐ ┌─────────────┐",
+            "  │   node-2    │ │   node-3    │",
+            "  └─────────────┘ └─────────────┘",
         ];
         assert_eq!(shown[..expected.len()], expected);
     }
 
     #[test]
     fn a_line_that_is_too_wide_continues_below_on_a_trunk() {
-        let shown = rows(&camera(2, (17, 20)), (17, 20));
+        let shown = rows(&camera(2, (17, 15)), (17, 15));
         let expected = [
+            "  ┌─────────────┐",
+            "  │   node-1    │",
             "  └─────────────┘",
             "         ○",
-            "         │",
             "┌────────┤",
-            "│        │",
             "│        ▼",
             "│ ┌─────────────┐",
             "│ │   node-2    │",
-            "• └─────────────┘",
+            "│ └─────────────┘",
             "│",
-            "│",
-            "└────────┐",
-            "         │",
+            "•────────┐",
             "         ▼",
             "  ┌─────────────┐",
+            "  │   node-3    │",
         ];
-        assert_eq!(shown[2..2 + expected.len()], expected);
+        assert_eq!(shown[..expected.len()], expected);
     }
 
     #[test]
@@ -468,6 +486,19 @@ mod tests {
             assert!(camera.layout.peek().width <= width);
             assert!(rows(&camera, (width, 12))[5].contains(&name), "{width}");
         }
+    }
+
+    #[test]
+    fn a_small_window_has_tight_gaps_and_a_short_help() {
+        let wide = camera(2, (80, 40));
+        assert_eq!(rows(&wide, (80, 40))[39].trim(), HELP[0].trim());
+        let tight = [(59, 40), (80, 29)];
+        for size in tight {
+            let height = camera(2, size).layout.peek().height;
+            assert!(height < wide.layout.peek().height, "{size:?}");
+        }
+        assert_eq!(rows(&wide, (40, 12))[11].trim(), HELP[1].trim());
+        assert_eq!(rows(&wide, (20, 12))[11].trim(), HELP[2].trim());
     }
 
     #[test]
