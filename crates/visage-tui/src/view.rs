@@ -123,6 +123,12 @@ pub struct Wire {
     /// each other share their x or their y.
     pub points: Vec<(i32, i32)>,
     pub color: Color,
+    /// Shown at the first point in place of the line, such as `○`. It has the color
+    /// of the wire, and an animation does not change it. A character that is not one
+    /// cell wide is not shown.
+    pub start: Option<char>,
+    /// As `start`, at the last point, such as `▼`.
+    pub end: Option<char>,
     /// Shows a flow from the first point to the last. The rest of the line is dim.
     pub animation: Option<Animation>,
     /// The color of the part that moves. [`Color::Inherit`] takes `color`.

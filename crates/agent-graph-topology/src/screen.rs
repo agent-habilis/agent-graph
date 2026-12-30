@@ -243,6 +243,8 @@ fn wire(edge: &Edge) -> Wire {
     Wire {
         points: edge.points.clone(),
         color: look.edge,
+        start: Some('○'),
+        end: Some('▼'),
         animation: Some(FLOWS[(edge.level - 1) % FLOWS.len()]),
         ..Wire::default()
     }
@@ -361,11 +363,11 @@ mod tests {
             "          │             │",
             "          │             │",
             "          └─────────────┘",
-            "                 •",
+            "                 ○",
             "                 │",
             "        ┌────────┴────────┐",
             "        │                 │",
-            "        │                 │",
+            "        ▼                 ▼",
             " ┌─────────────┐   ┌─────────────┐",
         ];
         assert_eq!(shown[..expected.len()], expected);
@@ -376,11 +378,11 @@ mod tests {
         let shown = rows(&camera(2, (17, 40)), (17, 32));
         let expected = [
             "  └─────────────┘",
-            "         •",
+            "         ○",
             "         │",
             "┌────────┤",
             "│        │",
-            "│        │",
+            "│        ▼",
             "│ ┌─────────────┐",
             "│ │             │",
             "• │             │",
@@ -392,7 +394,7 @@ mod tests {
             "│",
             "└────────•",
             "         │",
-            "         │",
+            "         ▼",
             "  ┌─────────────┐",
         ];
         assert_eq!(shown[6..6 + expected.len()], expected);

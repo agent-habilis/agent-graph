@@ -210,6 +210,7 @@ fn paint_wires(buffer: &mut ScreenBuffer, node: &TuiNode, clip: Clip, style: Sty
             distance += (end.0 - start.0).abs() + (end.1 - start.1).abs();
         }
     }
+    let color_of = |fg: i32| if fg == DEFAULT_COLOR { style.fg } else { fg };
     for ((x, y), cell) in cells {
         let glyph = if cell.flow == Flow::Dot {
             "•"
@@ -217,14 +218,33 @@ fn paint_wires(buffer: &mut ScreenBuffer, node: &TuiNode, clip: Clip, style: Sty
             WIRE_CHARS[cell.sides]
         };
         let dim = if cell.flow == Flow::Dim { DIM } else { 0 };
-        let attrs = style.attrs | dim;
-        let fg = if cell.fg == DEFAULT_COLOR {
-            style.fg
-        } else {
-            cell.fg
+        let look = Style {
+            fg: color_of(cell.fg),
+            attrs: style.attrs | dim,
+            ..style
         };
-        let look = Style { fg, attrs, ..style };
         put(buffer, clip, x, y, glyph, look, 1);
+    }
+    // After all lines, so that no other wire covers an endpoint.
+    for wire in node.wires.iter() {
+        let ends = [
+            (wire.points.first(), wire.start),
+            (wire.points.last(), wire.end),
+        ];
+        for (point, glyph) in ends {
+            let (Some((x, y)), Some(glyph)) = (point, glyph) else {
+                continue;
+            };
+            let mut bytes = [0; 4];
+            let glyph = glyph.encode_utf8(&mut bytes);
+            if char_width(glyph) == 1 {
+                let look = Style {
+                    fg: color_of(wire.color.packed()),
+                    ..style
+                };
+                put(buffer, clip, node.lx + x, node.ly + y, glyph, look, 1);
+            }
+        }
     }
 }
 

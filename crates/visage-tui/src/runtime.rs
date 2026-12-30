@@ -292,6 +292,7 @@ mod tests {
             color: Color::Blue,
             animation,
             animation_color: Color::BrightYellow,
+            ..Wire::default()
         }
     }
 
@@ -379,6 +380,32 @@ mod tests {
             let (blue, yellow) = (Color::Blue.packed(), Color::BrightYellow.packed());
             assert_eq!(shown.fg, [yellow, yellow, blue, blue, blue]);
         }
+    }
+
+    #[test]
+    fn endpoints_go_over_each_wire_and_the_animation_does_not_change_them() {
+        let ends = Wire {
+            start: Some('○'),
+            end: Some('▶'),
+            ..wire(&[(1, 0), (4, 0)], Some(Animation::Pulse))
+        };
+        let other = wire(&[(0, 0), (5, 0)], None);
+        for frame in frames(&[ends.clone(), other], (6, 1), &[0, 1, 12]) {
+            assert_eq!(frame.chars.concat(), "─○──▶─");
+            for index in [1, 4] {
+                assert_eq!(
+                    (frame.fg[index], frame.attrs[index]),
+                    (Color::Blue.packed(), 0)
+                );
+            }
+        }
+
+        let wide = Wire {
+            end: Some('界'),
+            ..ends
+        };
+        let shown = &frames(&[wide], (6, 1), &[0])[0];
+        assert_eq!(shown.chars.concat(), " ○─── ", "it keeps the line");
     }
 
     #[test]
