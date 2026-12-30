@@ -1,32 +1,26 @@
-//! A mascot for each role of an agent: the speech bubble of
-//! agent-gossip, with a hat, a prop, and a color.
+//! A mascot for each role of an agent: the figure of the
+//! agent-habilis logo, with a hat, a prop, and a color.
 
 use visage_tui::{Color, Pixels};
 
-/// In pixels.
-const WIDTH: u16 = 14;
-const HEIGHT: u16 = 10;
+/// In pixels: the logo without its margin.
+const WIDTH: u16 = 12;
+const HEIGHT: u16 = 12;
 
-/// The rows of the picture above the bubble, for the hat.
-const BUBBLE_TOP: i32 = 4;
-
-/// `o` is the color of the body, and `d` of the dots.
-const BUBBLE: &[&str] = &[
-    ".ooooooo.",
-    "ooooooooo",
-    "oodododoo",
-    "ooooooooo",
-    ".ooooooo.",
-    "..oo.....",
+/// The figure of the logo, pixel for pixel. `o` is the color of the body.
+const FIGURE: &[&str] = &[
+    "...oo..", "..oooo.", "ooooooo", "...oo.o", "...oo..", "..o..o.", "..o..o.",
 ];
 
-/// The place of the prop: at the right of the bubble.
-const PROP: (i32, i32) = (10, 4);
+/// The top-left pixels of the parts. The figure reaches for the prop at its left.
+const FIGURE_AT: (i32, i32) = (5, 5);
+const HAT_AT: (i32, i32) = (5, 0);
+const PROP_AT: (i32, i32) = (0, 0);
 
 /// What an agent does in its graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// Any role that is not one of the others.
+    /// Any role that is not one of the others: the logo itself, with its slab.
     Default,
     Leader,
     Worker,
@@ -40,10 +34,9 @@ pub enum Role {
     Operator,
 }
 
-/// Art is rows of letters: see [`Look::color`]. The hat starts at the top left.
+/// Art is rows of letters: see [`Look::color`].
 struct Look {
     body: Color,
-    dots: Color,
     hat: &'static [&'static str],
     prop: &'static [&'static str],
 }
@@ -80,148 +73,100 @@ impl Role {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "it is a table, with one entry for each role"
-    )]
     fn look(self) -> Look {
         match self {
             Self::Default => Look {
-                body: Color::Blue,
-                dots: Color::BrightWhite,
+                body: Color::White,
                 hat: &[],
-                prop: &["....", "....", "KKKK", "KCCK", "KKKK", "wwww"],
+                prop: &[
+                    "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.", "WWWW.",
+                    "WWWW.", "WWWW.", "WWWW.", "WWWW.",
+                ],
             },
             Self::Leader => Look {
                 body: Color::Yellow,
-                dots: Color::Black,
-                hat: &[
-                    ".........",
-                    ".Y..Y..Y.",
-                    ".YY.Y.YY.",
-                    ".YYYYYYY.",
-                    ".rYrCrYr.",
+                hat: &[".......", ".......", "..Y..Y.", "..YYYY.", "..YrrY."],
+                prop: &[
+                    ".....", "RRRRw", ".RRRw", "RRRRw", "....w", "....w", "....w", "....w",
+                    "....w", "....w", "....w", "....w",
                 ],
-                prop: &["wRRR", "wRRR", "wRR.", "w...", "w...", "w..."],
             },
             Self::Worker => Look {
-                body: Color::Cyan,
-                dots: Color::Black,
-                hat: &[
-                    ".........",
-                    "...YYY...",
-                    "..YYyYY..",
-                    ".YYYyYYY.",
-                    "yyyyyyyyy",
+                body: Color::Blue,
+                hat: &[".......", ".......", "...YY..", "..YYYY.", ".yyyyyy"],
+                prop: &[
+                    ".....", ".....", ".....", ".....", ".wwww", ".wwww", "..yy.", "..yyy",
+                    "..yy.", "..yy.",
                 ],
-                prop: &["wwww", "wwww", ".yy.", ".yy.", ".yy.", "...."],
             },
             Self::Advisor => Look {
                 body: Color::Magenta,
-                dots: Color::BrightWhite,
-                hat: &[
-                    ".....B...",
-                    "....BB...",
-                    "...BYB...",
-                    "..BBBBB..",
-                    "bbbbbbbbb",
+                hat: &["....B..", "...BB..", "...BY..", "..BBBB.", ".bbbbbb"],
+                prop: &[
+                    ".....", ".....", ".....", ".....", ".CCC.", "CWCCC", "CCCCC", "CCCCC",
+                    ".CCC.", "..y..", "..y..", ".yyy.",
                 ],
-                prop: &[".CC.", "CWCC", "CCCC", ".CC.", "yyyy", "...."],
             },
             Self::Researcher => Look {
-                body: Color::Green,
-                dots: Color::Black,
-                hat: &[
-                    ".........",
-                    "....w....",
-                    "..wwwww..",
-                    "..yyyyy..",
-                    "wwwwwwwww",
+                body: Color::Cyan,
+                hat: &[".......", ".......", "...ww..", "..yyyy.", ".wwwwww"],
+                prop: &[
+                    ".....", ".....", ".www.", "wBBBw", "wBWBw", "wBBBw", ".www.", "...yy",
                 ],
-                prop: &["www.", "wBw.", "www.", "..y.", "...y", "...."],
             },
             Self::Architect => Look {
-                body: Color::White,
-                dots: Color::Black,
-                hat: &[
-                    ".........",
-                    ".....r...",
-                    "..rrrrrr.",
-                    ".rrrrrrrr",
-                    "..rrrrr..",
+                body: Color::BrightMagenta,
+                hat: &[".......", ".......", "....r..", "..rrrrr", "..rrrr."],
+                prop: &[
+                    ".....", ".....", ".....", "bbbbb", "bbWbb", "bWWWb", "bWbWb", "bWbWb",
+                    "bbbbb", "w...w", "w...w", "w...w",
                 ],
-                prop: &["bbbb", "bWWb", "bWbb", "bWWb", "bbbb", "...."],
             },
             Self::Reviewer => Look {
                 body: Color::Red,
-                dots: Color::BrightWhite,
                 hat: &[
-                    ".........",
-                    "..WWWWW..",
-                    ".WwWwWwW.",
-                    "WWWWWWWWW",
-                    "Ww.....wW",
-                    "wW.....Ww",
-                    "Ww.....wW",
-                    "WW.....WW",
+                    ".......", ".......", ".......", "...WW..", "..WWWW.", "..W..W.", "..W..W.",
                 ],
-                prop: &["...r", "..rr", ".rr.", ".r..", "w...", "...."],
+                prop: &[
+                    ".....", ".....", "..KK.", "..rr.", "..rr.", "..rr.", "..rr.", "..rrr",
+                    "..rr.", "..ww.", "...w.", "RRRR.",
+                ],
             },
             Self::Tester => Look {
-                body: Color::BrightGreen,
-                dots: Color::Black,
-                hat: &[
-                    ".........",
-                    ".........",
-                    "....G....",
-                    "..KKKKK..",
-                    "KKCCKCCKK",
-                    "..KKKKK..",
+                body: Color::Green,
+                hat: &[".......", ".......", ".......", "...oo..", "..CWCC."],
+                prop: &[
+                    ".....", ".....", ".....", ".www.", ".w.w.", ".w.w.", "w...w", "wMMMw",
+                    "wMWMw", "wMMMw", "wMMMw", ".www.",
                 ],
-                prop: &[".ww.", ".ww.", ".ww.", "wMMw", "wMMw", "wwww"],
             },
             Self::Security => Look {
                 body: Color::BrightBlack,
-                dots: Color::BrightWhite,
                 hat: &[
-                    "...rr....",
-                    "..rrrr...",
-                    "...www...",
-                    ".wwwwwww.",
-                    "wwwwwwwww",
-                    "w.......w",
-                    "w.......w",
-                    "w.......w",
+                    ".......", "...rr..", "...r...", "...ww..", "..wwww.", "..wKKw.",
                 ],
-                prop: &["wwww", "wBBw", "wYYw", "wBBw", ".ww.", "...."],
+                prop: &[
+                    ".....", ".....", ".....", ".....", "wwwww", "wBBBw", "wBYBw", "wYYYw",
+                    "wBYBw", "wBBBw", ".wBw.", "..w..",
+                ],
             },
             Self::Writer => Look {
-                body: Color::BrightMagenta,
-                dots: Color::Black,
-                hat: &[
-                    ".......r.",
-                    "......rr.",
-                    "..ggggr..",
-                    ".ggggggg.",
-                    "GGGGGGGGG",
+                body: Color::BrightYellow,
+                hat: &[".......", ".......", ".....r.", "..ggrr.", ".GGGGGG"],
+                prop: &[
+                    ".....", ".....", ".....", "yyyyy", ".www.", ".KKw.", ".www.", ".KKK.",
+                    ".www.", ".Kww.", ".www.", "yyyyy",
                 ],
-                prop: &["yyyy", "wKKw", "wwww", "wKww", "yyyy", "...."],
             },
             Self::Operator => Look {
                 body: Color::BrightBlue,
-                dots: Color::BrightWhite,
                 hat: &[
-                    ".........",
-                    ".........",
-                    "..wwwww..",
-                    ".w.....w.",
-                    "w.......w",
-                    "rr.....rr",
-                    "rr.....rr",
-                    "w........",
-                    "ww.......",
+                    ".......", ".......", ".......", "..wwww.", "..woow.", "..roor.",
                 ],
-                prop: &["w..w", "w..w", ".ww.", ".ww.", ".ww.", "...."],
+                prop: &[
+                    ".....", ".....", ".....", ".w.w.", ".w.w.", ".www.", "..w..", "..www",
+                    "..w..", "..w..", ".www.",
+                ],
             },
         }
     }
@@ -231,9 +176,9 @@ impl Role {
     pub fn portrait(self) -> Pixels {
         let look = self.look();
         let mut pixels = Pixels::new(WIDTH, HEIGHT);
-        look.stamp(&mut pixels, BUBBLE, (0, BUBBLE_TOP));
-        look.stamp(&mut pixels, look.hat, (0, 0));
-        look.stamp(&mut pixels, look.prop, PROP);
+        look.stamp(&mut pixels, look.prop, PROP_AT);
+        look.stamp(&mut pixels, FIGURE, FIGURE_AT);
+        look.stamp(&mut pixels, look.hat, HAT_AT);
         pixels
     }
 }
@@ -244,7 +189,6 @@ impl Look {
     fn color(&self, letter: char) -> Color {
         match letter {
             'o' => self.body,
-            'd' => self.dots,
             'k' => Color::Black,
             'r' => Color::Red,
             'g' => Color::Green,
@@ -281,16 +225,16 @@ impl Look {
 mod tests {
     use visage_tui::Color;
 
-    use super::{BUBBLE, BUBBLE_TOP, HEIGHT, PROP, Role, WIDTH};
+    use super::{FIGURE, FIGURE_AT, HAT_AT, HEIGHT, PROP_AT, Role, WIDTH};
 
     #[test]
     fn all_art_fits_in_the_picture_and_has_only_known_letters() {
         for role in Role::ALL {
             let look = role.look();
             let parts = [
-                (look.hat, (0, 0)),
-                (look.prop, PROP),
-                (BUBBLE, (0, BUBBLE_TOP)),
+                (look.hat, HAT_AT),
+                (look.prop, PROP_AT),
+                (FIGURE, FIGURE_AT),
             ];
             for (art, (left, top)) in parts {
                 let bottom = top + i32::try_from(art.len()).unwrap();
@@ -307,11 +251,11 @@ mod tests {
     }
 
     #[test]
-    fn each_mascot_has_its_own_shape_and_dots_that_nothing_covers() {
+    fn each_mascot_has_its_own_shape_and_a_hand_that_nothing_covers() {
         let drawn = Role::ALL.map(|role| {
             let pixels = role.portrait();
-            let dots = [2, 4, 6].map(|x| pixels.get(x, BUBBLE_TOP + 2));
-            assert_eq!(dots, [role.look().dots; 3], "{role:?}");
+            let hand = (FIGURE_AT.0, FIGURE_AT.1 + 2);
+            assert_eq!(pixels.get(hand.0, hand.1), role.look().body, "{role:?}");
             // Without colors: a theme can make two of them look the same.
             let cells =
                 (0..i32::from(HEIGHT)).flat_map(|y| (0..i32::from(WIDTH)).map(move |x| (x, y)));
