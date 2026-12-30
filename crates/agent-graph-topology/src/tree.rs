@@ -1,9 +1,8 @@
 //! A tree, and where its nodes and lines go. Positions are terminal cells.
 
-/// The columns and rows of a node. A cell is about twice as high as it is wide,
-/// so this looks like a square.
+/// The columns and rows of a node: its name, with a border.
 pub(crate) const NODE_WIDTH: u16 = 15;
-pub(crate) const NODE_HEIGHT: u16 = 7;
+pub(crate) const NODE_HEIGHT: u16 = 3;
 const WIDTH: i32 = NODE_WIDTH as i32;
 const HEIGHT: i32 = NODE_HEIGHT as i32;
 /// The free cells between two siblings, and between two lines of nodes.
@@ -204,12 +203,12 @@ mod tests {
     #[test]
     fn children_that_fit_go_side_by_side_under_the_middle_of_the_parent() {
         let layout = binary(2, 33);
-        assert_eq!(places(&layout), [(9, 0), (0, 12), (18, 12)]);
+        assert_eq!(places(&layout), [(9, 0), (0, 8), (18, 8)]);
         assert_eq!(
             [&layout.edges[0].points[..], &layout.edges[1].points[..]],
             [
-                [(16, 7), (16, 9), (7, 9), (7, 11)],
-                [(16, 7), (16, 9), (25, 9), (25, 11)]
+                [(16, 3), (16, 5), (7, 5), (7, 7)],
+                [(16, 3), (16, 5), (25, 5), (25, 7)]
             ]
         );
     }
@@ -217,11 +216,11 @@ mod tests {
     #[test]
     fn children_that_do_not_fit_go_in_more_lines_on_a_trunk() {
         let layout = binary(2, 32);
-        assert_eq!(places(&layout), [(2, 0), (2, 12), (2, 24)]);
+        assert_eq!(places(&layout), [(2, 0), (2, 8), (2, 16)]);
         assert_eq!(layout.width, 17);
         assert_eq!(
             layout.edges[1].points,
-            [(9, 7), (9, 9), (0, 9), (0, 21), (9, 21), (9, 23)]
+            [(9, 3), (9, 5), (0, 5), (0, 13), (9, 13), (9, 15)]
         );
     }
 
@@ -250,7 +249,7 @@ mod tests {
             children: ["a", "b", "c", "d", "e"].map(leaf).into(),
         };
         let rows: Vec<i32> = Layout::new(&tree, 40).nodes.iter().map(|it| it.y).collect();
-        assert_eq!(rows, [0, 12, 12, 24, 24, 36]);
+        assert_eq!(rows, [0, 8, 8, 16, 16, 24]);
     }
 
     #[test]

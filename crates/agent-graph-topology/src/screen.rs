@@ -354,14 +354,10 @@ mod tests {
 
     #[test]
     fn a_small_tree_is_in_the_middle_of_the_window() {
-        let shown = rows(&camera(2, (35, 20)), (35, 20));
+        let shown = rows(&camera(2, (35, 12)), (35, 12));
         let expected = [
             "          ┌─────────────┐",
-            "          │             │",
-            "          │             │",
             "          │   node-1    │",
-            "          │             │",
-            "          │             │",
             "          └─────────────┘",
             "                 ○",
             "                 │",
@@ -369,13 +365,15 @@ mod tests {
             "        │                 │",
             "        ▼                 ▼",
             " ┌─────────────┐   ┌─────────────┐",
+            " │   node-2    │   │   node-3    │",
+            " └─────────────┘   └─────────────┘",
         ];
         assert_eq!(shown[..expected.len()], expected);
     }
 
     #[test]
     fn a_line_that_is_too_wide_continues_below_on_a_trunk() {
-        let shown = rows(&camera(2, (17, 40)), (17, 32));
+        let shown = rows(&camera(2, (17, 20)), (17, 20));
         let expected = [
             "  └─────────────┘",
             "         ○",
@@ -384,27 +382,23 @@ mod tests {
             "│        │",
             "│        ▼",
             "│ ┌─────────────┐",
-            "│ │             │",
-            "• │             │",
             "│ │   node-2    │",
-            "│ │             │",
-            "│ │             │",
-            "│ └─────────────┘",
+            "• └─────────────┘",
             "│",
             "│",
-            "└────────•",
+            "└────────┐",
             "         │",
             "         ▼",
             "  ┌─────────────┐",
         ];
-        assert_eq!(shown[6..6 + expected.len()], expected);
+        assert_eq!(shown[2..2 + expected.len()], expected);
     }
 
     #[test]
     fn home_goes_back_to_the_root() {
         let camera = camera(6, SIZE);
         let first = rows(&camera, SIZE);
-        assert!(first[3].contains("node-1"), "{first:?}");
+        assert!(first[1].contains("node-1"), "{first:?}");
         for code in [KeyCode::Down, KeyCode::PageDown, KeyCode::Char('j')] {
             assert!(press(&camera, code).is_continue());
             assert_ne!(rows(&camera, SIZE), first);
@@ -468,11 +462,11 @@ mod tests {
         let (index, row) = (20, 4);
         camera.top.set(camera.layout.peek().nodes[index].y - row);
         let name = format!("node-{}", index + 1);
-        assert!(rows(&camera, SIZE)[7].contains(&name));
+        assert!(rows(&camera, SIZE)[5].contains(&name));
         for width in [120, 60, 30] {
             let _ = on_event(&camera, &Event::Resize(0, 0), (width, 12));
             assert!(camera.layout.peek().width <= width);
-            assert!(rows(&camera, (width, 12))[7].contains(&name), "{width}");
+            assert!(rows(&camera, (width, 12))[5].contains(&name), "{width}");
         }
     }
 
