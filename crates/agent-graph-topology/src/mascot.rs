@@ -24,8 +24,7 @@ pub const VARIATIONS: usize = 4;
 /// What an agent does in its graph.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
-    /// Any role that is not one of the others: the logo, with round corners
-    /// on its slab.
+    /// Any role that is not one of the others: the logo itself, with its slab.
     Default,
     Leader,
     Worker,
@@ -103,8 +102,8 @@ impl Role {
                 Look {
                     hat: &[],
                     prop: &[
-                        "..WW.", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW",
-                        ".WWWW", ".WWWW", ".WWWW", "..WW.",
+                        ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW", ".WWWW",
+                        ".WWWW", ".WWWW", ".WWWW", ".WWWW",
                     ],
                 },
                 Look {
