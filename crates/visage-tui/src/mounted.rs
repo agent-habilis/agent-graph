@@ -2,7 +2,7 @@ use std::fmt;
 use std::rc::Rc;
 
 use crate::component_mount::ComponentMount;
-use crate::view::{DivProps, TextProps, Wire};
+use crate::view::{DivProps, Pixels, TextProps, Wire};
 
 /// The host-tree shadow of a [`View`], remembered so the next render knows
 /// what shape (and, for `Component`, *which* instance) produced each
@@ -12,6 +12,7 @@ pub enum Mounted<Handle> {
     Text(Handle, TextProps, Rc<str>),
     Div(Handle, DivProps, Vec<Mounted<Handle>>),
     Wires(Handle, Rc<[Wire]>),
+    Sprite(Handle, Rc<[Pixels]>),
     Hole(Handle),
     Component(ComponentMount<Handle>),
 }
@@ -27,6 +28,7 @@ impl<Handle> fmt::Debug for Mounted<Handle> {
                 f.debug_tuple("Div").field(props).field(&count).finish()
             }
             Mounted::Wires(_, wires) => f.debug_tuple("Wires").field(&wires.len()).finish(),
+            Mounted::Sprite(_, frames) => f.debug_tuple("Sprite").field(&frames.len()).finish(),
             Mounted::Hole(_) => write!(f, "Hole"),
             Mounted::Component(mount) => f.debug_tuple("Component").field(mount).finish(),
         }

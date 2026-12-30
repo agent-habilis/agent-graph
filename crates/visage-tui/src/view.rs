@@ -193,6 +193,53 @@ pub enum Animation {
     Pulse,
 }
 
+/// A picture. A cell of the screen shows two pixels, one above the other, so that a
+/// pixel is about as wide as it is high.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Pixels {
+    width: u16,
+    colors: Vec<Color>,
+}
+
+impl Pixels {
+    /// A picture of `width` x `height` pixels that shows what is under it.
+    #[must_use]
+    pub fn new(width: u16, height: u16) -> Self {
+        Self {
+            width,
+            colors: vec![Color::Inherit; usize::from(width) * usize::from(height)],
+        }
+    }
+
+    fn index(&self, x: i32, y: i32) -> Option<usize> {
+        let (column, row) = (usize::try_from(x).ok()?, usize::try_from(y).ok()?);
+        let width = usize::from(self.width);
+        let index = row.checked_mul(width)?.checked_add(column)?;
+        (column < width && index < self.colors.len()).then_some(index)
+    }
+
+    /// Does nothing outside of the picture.
+    pub fn set(&mut self, x: i32, y: i32, color: Color) {
+        if let Some(index) = self.index(x, y) {
+            self.colors[index] = color;
+        }
+    }
+
+    /// [`Color::Inherit`] is a pixel that is not drawn, also outside of the picture.
+    #[must_use]
+    pub fn get(&self, x: i32, y: i32) -> Color {
+        self.index(x, y)
+            .map_or(Color::Inherit, |index| self.colors[index])
+    }
+
+    /// The columns and rows of the screen that it takes.
+    pub(crate) fn cells(&self) -> (i32, i32) {
+        let rows = self.colors.len().div_ceil(usize::from(self.width).max(1));
+        let rows = i32::try_from(rows.div_ceil(2)).unwrap_or(i32::MAX);
+        (i32::from(self.width), rows)
+    }
+}
+
 /// A declarative view tree, as produced by a component. Not `Clone` as a
 /// whole (`Component` owns a one-shot builder closure, consumed exactly
 /// once when it's actually mounted) — nothing in this crate needs to
@@ -205,6 +252,9 @@ pub enum View {
     /// Lines between points, under the siblings that come after it. Takes no
     /// room in the flow. Where lines meet they join: `┴`, `┬`, `┼`.
     Wires(Rc<[Wire]>),
+    /// A picture that moves: one frame for each step of the clock, and then again
+    /// from the first. It is as large as the first frame.
+    Sprite(Rc<[Pixels]>),
     /// A `null`/`false` child — occupies nothing, matches `#hole`.
     Hole,
     Component(ComponentView),
@@ -232,6 +282,11 @@ impl View {
     #[must_use]
     pub fn wires(wires: Vec<Wire>) -> Self {
         View::Wires(Rc::from(wires))
+    }
+
+    #[must_use]
+    pub fn sprite(frames: Rc<[Pixels]>) -> Self {
+        View::Sprite(frames)
     }
 
     #[must_use]

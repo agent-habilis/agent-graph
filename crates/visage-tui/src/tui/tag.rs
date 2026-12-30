@@ -7,5 +7,7 @@ pub enum Tag {
     Hole,
     /// Lines: out of the flow, as large as the content of the parent.
     Wires,
+    /// A picture, with a size of its own.
+    Sprite,
     Root,
 }

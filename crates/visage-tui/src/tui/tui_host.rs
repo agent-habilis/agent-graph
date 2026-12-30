@@ -9,7 +9,7 @@ use crate::tui::arena::Arena;
 use crate::tui::node_id::NodeId;
 use crate::tui::tag::Tag;
 use crate::tui::tui_node::TuiNode;
-use crate::view::{DivProps, TextProps, Wire};
+use crate::view::{DivProps, Pixels, TextProps, Wire};
 
 #[derive(Clone, Debug)]
 pub struct TuiHost {
@@ -78,6 +78,12 @@ impl Host for TuiHost {
         id
     }
 
+    fn create_sprite(&mut self, frames: &Rc<[Pixels]>) -> NodeId {
+        let id = self.arena.create(Tag::Sprite);
+        self.set_sprite(id, frames);
+        id
+    }
+
     fn create_hole(&mut self) -> NodeId {
         self.arena.create(Tag::Hole)
     }
@@ -92,6 +98,10 @@ impl Host for TuiHost {
 
     fn set_wires(&mut self, node: NodeId, wires: &Rc<[Wire]>) {
         self.arena.node_mut(node).wires = Rc::clone(wires);
+    }
+
+    fn set_sprite(&mut self, node: NodeId, frames: &Rc<[Pixels]>) {
+        self.arena.node_mut(node).frames = Rc::clone(frames);
     }
 
     fn set_div_props(&mut self, node: NodeId, props: &DivProps) {

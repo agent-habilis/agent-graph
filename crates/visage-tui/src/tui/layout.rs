@@ -8,7 +8,9 @@ use crate::tui::tag::Tag;
 use crate::tui::tui_node::TuiNode;
 use crate::tui::width::{string_width, wrap_text};
 use crate::tui::wrap::Wrap;
-use crate::view::{AlignItems, Border, FlexDirection, FlexWrap, JustifyContent, Position, Side};
+use crate::view::{
+    AlignItems, Border, FlexDirection, FlexWrap, JustifyContent, Pixels, Position, Side,
+};
 
 pub(crate) fn frame_of(node: &TuiNode) -> i32 {
     i32::from(node.border != Border::None)
@@ -47,7 +49,11 @@ pub(crate) fn measure(arena: &mut Arena, epoch: i64, id: NodeId, avail_w: i32, a
         node.mh = 0;
         return;
     }
-    if is_text(tag) {
+    if tag == Tag::Sprite {
+        let node = arena.node_mut(id);
+        let frame = node.frames.first();
+        (node.mw, node.mh) = frame.map_or((0, 0), Pixels::cells);
+    } else if is_text(tag) {
         measure_text(arena, id, avail_w, avail_h);
     } else {
         measure_box(arena, epoch, id, avail_w, avail_h);

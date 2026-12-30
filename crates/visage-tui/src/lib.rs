@@ -33,5 +33,5 @@ pub use signal::Signal;
 pub use style::{Attrs, Color};
 pub use view::{
     AlignItems, Animation, Border, DivProps, FlexDirection, FlexWrap, JustifyContent, Padding,
-    Position, Side, TextProps, View, Wire,
+    Pixels, Position, Side, TextProps, View, Wire,
 };
