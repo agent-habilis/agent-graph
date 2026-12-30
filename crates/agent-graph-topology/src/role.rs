@@ -41,7 +41,7 @@ impl Role {
             Self::Advisor => "\u{f0335} advisor",
             Self::Researcher => "\u{f0349} researcher",
             Self::Architect => "\u{f01de} architect",
-            Self::Reviewer => "\u{f0d04} reviewer",
+            Self::Reviewer => "\u{f0208} reviewer",
             Self::Tester => "\u{f0668} tester",
             Self::Security => "\u{f099d} security",
             Self::Writer => "\u{f06d3} writer",
