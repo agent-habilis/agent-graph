@@ -139,6 +139,10 @@
   font-family: var(--font-mono);
   font-size: 0.88em;
 }
+/* A word of a command: src/server/docs and the code blocks mark them. */
+.article .word {
+  white-space: nowrap;
+}
 .article :not(pre) > code {
   padding: 0.12em 0.4em;
   border-radius: var(--radius-xs);
@@ -159,14 +163,13 @@
   padding: var(--space-4) var(--space-3) var(--space-4) var(--space-5);
   border-radius: inherit;
   line-height: 1.55;
-  /* It wraps: the end of a command is the part that matters. */
+  /* It wraps: the end of a command is the part that matters. A word that is
+     wider than the box scrolls. */
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  overflow-x: auto;
 }
 .code-block pre.keep-lines {
   white-space: pre;
-  overflow-wrap: normal;
-  overflow-x: auto;
 }
 .code-block pre code {
   font-size: 0.82em;

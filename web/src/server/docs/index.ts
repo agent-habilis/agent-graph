@@ -42,6 +42,23 @@ const slug = (title: string) =>
 /** The languages whose lines mean something: a wrapped one reads wrong. A command or a prompt wraps. */
 const LINES = /^<pre><code class="language-(?:markdown|json|tsv)"/
 
+/** A path longer than this may break after a `/`: it is wider than the text on a small phone. */
+const LONG = 28
+
+/**
+ * A line of inline code breaks at a space, and never inside a word: a browser
+ * also breaks at a hyphen, and `--agent` is then no flag any more.
+ */
+const keepWords = (html: string) =>
+  html.replace(/<code>(.*?)<\/code>/g, (_, code: string) => {
+    const words = code.replace(/[^ ]+/g, (word) => {
+      if (/^\w+$/.test(word)) return word
+      const parts = textOf(word).length > LONG ? word.split(/(?<=\/)/) : [word]
+      return parts.map((part) => `<span class="word">${part}</span>`).join('<wbr>')
+    })
+    return `<code>${words}</code>`
+  })
+
 /** The HTML, cut at its code blocks: each one gets a copy button. */
 function blocks(html: string): Block[] {
   return html
@@ -50,7 +67,7 @@ function blocks(html: string): Block[] {
     .map((part) =>
       part.startsWith('<pre>')
         ? { kind: 'code', text: textOf(part).replace(/\n$/, ''), ...(LINES.test(part) && { lines: true }) }
-        : { kind: 'html', html: part.trim() },
+        : { kind: 'html', html: keepWords(part.trim()) },
     )
 }
 

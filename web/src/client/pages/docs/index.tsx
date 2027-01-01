@@ -26,6 +26,9 @@ const hidden = { 'aria-hidden': 'true' }
 /** Safari reads a list with no markers as plain text, unless it has its role. */
 const LIST = { role: 'list' }
 
+/** A command wraps at its spaces, and never inside a word. */
+const words = (text: string) => text.split(/(\s+)/).map((part, at) => (at % 2 === 0 ? <span class="word">{part}</span> : part))
+
 const piece = (block: Block) => {
   switch (block.kind) {
     case 'html':
@@ -34,7 +37,7 @@ const piece = (block: Block) => {
       return (
         <div class="code-block">
           <pre class={block.lines ? 'keep-lines' : ''} attrs={block.lines ? { tabindex: '0' } : {}}>
-            <code>{block.text}</code>
+            <code>{block.lines ? block.text : words(block.text)}</code>
           </pre>
           <CopyButton text={block.text} label="Copy the code" />
         </div>

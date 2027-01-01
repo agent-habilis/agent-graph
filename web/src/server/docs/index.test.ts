@@ -22,6 +22,24 @@ describe('parseDoc', () => {
     expect(doc('```json\n{}\n```').content).toEqual([{ kind: 'code', text: '{}', lines: true }])
   })
 
+  test('a line of inline code breaks at a space only', () => {
+    expect(doc('`a mcp --agent <b>`').content).toEqual([
+      {
+        kind: 'html',
+        html: '<p><code>a mcp <span class="word">--agent</span> <span class="word">&lt;b&gt;</span></code></p>',
+      },
+    ])
+  })
+
+  test('a long path may also break after a slash', () => {
+    expect(doc('`graphs/article/nodes/writer/index.md`').content).toEqual([
+      {
+        kind: 'html',
+        html: `<p><code>${['graphs/', 'article/', 'nodes/', 'writer/', 'index.md'].map((part) => `<span class="word">${part}</span>`).join('<wbr>')}</code></p>`,
+      },
+    ])
+  })
+
   test('the sections between the marks are steps', () => {
     const [steps, after] = doc('<!-- steps -->\n\n### One\n\nx\n\n### Two\n\n<!-- /steps -->\n\nend').content
     expect(steps?.kind === 'steps' && steps.steps.length).toBe(2)
