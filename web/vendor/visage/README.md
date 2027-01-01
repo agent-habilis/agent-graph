@@ -2,7 +2,8 @@
 
 `system.css` is the design system of visage: static CSS, no build, no web fonts.
 It is the copy of agent-gossip (`packages/web/vendor/visage/system.css`), byte
-for byte. Do not edit it here: change visage first, then copy.
+for byte, but for the block of forced colours in section 14, which is the newer
+one of visage. Do not edit it here: change visage first, then copy.
 
 `site-footer.css` and `site-features.css` have the rules of the shared footer and
 of the shared features, which this `system.css` is too old to have. The components
