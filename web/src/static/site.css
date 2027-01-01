@@ -11,16 +11,18 @@
   --accent-hover: rgb(218 218 222);
   --accent-press: rgb(190 190 196);
   --focus: var(--label);
-  --link-line: var(--gray);
+  /* A link in a text, the same blue on every site, and its line. */
+  --link: var(--blue);
+  --link-line: color-mix(in srgb, var(--link) 50%, transparent);
   --selection: var(--gray2);
 }
 /* The ground shows between the outline and the control, so it is seen on a white button too. */
 :focus-visible {
   outline-width: 2px;
 }
-/* A link in a text: the words of the text, with a line. */
+/* A link in a text. */
 .quiet a:not([class]) {
-  color: var(--text-strong);
+  color: var(--link);
   text-decoration: underline;
   text-decoration-color: var(--link-line);
   text-underline-offset: 0.18em;
