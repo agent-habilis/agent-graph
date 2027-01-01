@@ -64,14 +64,11 @@ export const DocsPage = component<{ pages: readonly DocPage[]; at: number }>(fun
       <>
         <SiteBar page="docs" docsHref={page.href} menu={<SiteMenu pages={links} open={page.href} />} />
         <div class="docs">
-          <nav class="sidebar" attrs={{ 'aria-labelledby': 'h-docs' }}>
-            <h2 class="eyebrow" id="h-docs">
-              Docs
-            </h2>
+          <nav class="sidebar" attrs={{ 'aria-label': 'Docs' }}>
             <ul attrs={LIST}>
               {links.map(({ href, title }) => (
                 <li>
-                  <a class="pill" href={href} attrs={href === page.href ? { 'aria-current': 'page' } : {}}>
+                  <a href={href} attrs={href === page.href ? { 'aria-current': 'page' } : {}}>
                     {title}
                   </a>
                 </li>
