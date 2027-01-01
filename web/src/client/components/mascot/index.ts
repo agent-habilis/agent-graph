@@ -20,7 +20,7 @@ const STEP = 554.3
  * The eyes are circles, `apart` from centre to centre. The 5 sites have the same
  * sizes: as in the app icon, and larger where the mascot is small.
  */
-const EYES = { diameter: 96, apart: 160 }
+const EYES = { diameter: 112, apart: 192 }
 /** 5 px wide and 8 px apart, in the 32 px of the site bar. */
 const MARK_EYES = { diameter: 160, apart: 256 }
 const FAVICON_EYES = { diameter: 128, apart: 192 }
