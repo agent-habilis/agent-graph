@@ -1,16 +1,17 @@
 /**
- * The menu of the bar on a narrow screen of the docs, as on agent-gossip.com:
- * the pages of the site, and under a line the pages of the docs. A `<details>`,
- * so it opens with no script; the script closes it on Escape and on a press
- * outside.
+ * The menu of the bar on a narrow screen of the docs, the same on the 4 sites:
+ * one list, with the pages of the docs indented under Docs, as a group for a
+ * screen reader too. Only the open page is marked, and not Docs above it. A
+ * `<details>`, so it opens with no script; the script closes it on Escape and on
+ * a press outside.
  */
 import { component } from 'visage-dom'
 
 export type DocLink = { href: string; title: string }
 
 export const SiteMenu = component<{ pages: DocLink[]; open: string }>(function* SiteMenu(props) {
-  const link = (href: string, title: string, current?: 'page' | 'true') => (
-    <a class="pill" href={href} attrs={current ? { 'aria-current': current } : {}}>
+  const link = (href: string, title: string, open = false) => (
+    <a class="pill" href={href} attrs={open ? { 'aria-current': 'page' } : {}}>
       {title}
     </a>
   )
@@ -21,10 +22,10 @@ export const SiteMenu = component<{ pages: DocLink[]; open: string }>(function* 
       </summary>
       <div class="site-menu-panel glass">
         {link('/', 'Home')}
-        {link('/docs', 'Docs', 'true')}
-        <hr class="rule" />
-        <span class="eyebrow">Docs</span>
-        {props.pages.map(({ href, title }) => link(href, title, href === props.open ? 'page' : undefined))}
+        {link('/docs', 'Docs')}
+        <div class="site-menu-group" role="group" attrs={{ 'aria-label': 'Docs' }}>
+          {props.pages.map(({ href, title }) => link(href, title, href === props.open))}
+        </div>
       </div>
     </details>
   )
