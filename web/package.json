@@ -1,0 +1,24 @@
+{
+  "name": "agent-graph-web",
+  "version": "0.0.0",
+  "description": "agent-graph.dev: the landing page at `/`, and the docs at `/docs`. Static HTML.",
+  "type": "module",
+  "private": true,
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "images": "bun scripts/images.ts",
+    "start": "bun scripts/serve.ts",
+    "typecheck": "bun check",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "visage": "git+ssh://git@github.com/agent-habilis/visage.git#fe5b11e28dc8566fdce09527d3d9259bec96ebc4"
+  },
+  "devDependencies": {
+    "@happy-dom/global-registrator": "^20.11.1",
+    "@types/bun": "1.5.0",
+    "micromark": "4.0.3",
+    "micromark-extension-gfm": "3.0.0"
+  }
+}

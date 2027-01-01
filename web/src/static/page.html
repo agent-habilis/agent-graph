@@ -1,0 +1,29 @@
+<!doctype html>
+<!-- A public page is read, not operated: it takes the larger of the two HIG scales on every device. -->
+<html lang="en" data-scale="ios">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="theme-color" content="#000000" />
+    <title>{{TITLE}}</title>
+    <meta name="description" content="{{DESCRIPTION}}" />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="{{TITLE}}" />
+    <meta property="og:description" content="{{DESCRIPTION}}" />
+    <meta property="og:image" content="https://agent-graph.dev/og.png" />
+    <meta property="og:image:width" content="1200" />
+    <meta property="og:image:height" content="630" />
+    <meta property="og:image:alt" content="agent-graph: agents that work as a team" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <link rel="stylesheet" href="/visage.css" />
+    <link rel="stylesheet" href="/site.css" />
+    {{HEAD}}
+  </head>
+  <body data-titles="rounded">
+    <a class="skip-link btn btn--primary" href="#main">Skip to content</a>
+    <div class="site" id="site-root">{{PAGE}}</div>
+    {{SCRIPT}}
+  </body>
+</html>

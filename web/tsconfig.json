@@ -1,0 +1,27 @@
+// `paths` point `visage-dom` at the source in the `visage` git dependency: that
+// repo is a workspace of packages, and Bun installs it whole as `visage`.
+{
+  "compilerOptions": {
+    "target": "esnext",
+    "module": "preserve",
+    "moduleResolution": "bundler",
+    "lib": ["esnext", "dom", "dom.iterable", "esnext.disposable"],
+    "types": ["bun"],
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "noImplicitOverride": true,
+    "noFallthroughCasesInSwitch": true,
+    "verbatimModuleSyntax": true,
+    "jsx": "react-jsx",
+    "jsxImportSource": "visage-dom",
+    "noEmit": true,
+    "allowImportingTsExtensions": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "paths": {
+      "visage-dom": ["./node_modules/visage/packages/visage-dom/src/index.ts"],
+      "visage-dom/*": ["./node_modules/visage/packages/visage-dom/src/*/index.ts"]
+    }
+  },
+  "include": ["src", "scripts"]
+}
