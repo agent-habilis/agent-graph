@@ -204,14 +204,14 @@
   border-top: 0.5px solid var(--separator);
 }
 
-/* ---- a note: its symbol, then its words. Gray, as an orange box reads as a warning ---- */
+/* ---- a note: its symbol, then its words ---- */
 .callout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3);
   padding: var(--space-5);
   border-radius: var(--radius-md);
-  background: var(--bg2);
+  background: color-mix(in srgb, var(--accent) 16%, var(--bg));
 }
 .callout::before {
   content: '';
