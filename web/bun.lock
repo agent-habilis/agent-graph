@@ -5,7 +5,7 @@
     "": {
       "name": "agent-graph-web",
       "dependencies": {
-        "visage": "git+ssh://git@github.com/agent-habilis/visage.git#fa161f83c1e6108dc3f4b837770043fe542086a4",
+        "visage": "git+ssh://git@github.com/agent-habilis/visage.git#8c97bc2394616c1446deab0e0bacdc3d62e14d03",
       },
       "devDependencies": {
         "@happy-dom/global-registrator": "^20.11.1",
@@ -108,7 +108,7 @@
 
     "undici-types": ["undici-types@8.9.0", "", {}, "sha512-KTDyRTYX8sWmKXAikPHHSyc63CRPETMctyjKFupcC6OBLXT3xsN0e9aF7m+mIXutFWpUXuedtowG7iLOzp0kQg=="],
 
-    "visage": ["visage@git+ssh://git@github.com/agent-habilis/visage.git#fa161f83c1e6108dc3f4b837770043fe542086a4", {}, "fa161f83c1e6108dc3f4b837770043fe542086a4"],
+    "visage": ["visage@git+ssh://git@github.com/agent-habilis/visage.git#8c97bc2394616c1446deab0e0bacdc3d62e14d03", {}, "8c97bc2394616c1446deab0e0bacdc3d62e14d03"],
 
     "whatwg-mimetype": ["whatwg-mimetype@3.0.0", "", {}, "sha512-nt+N2dzIutVRxARx1nghPKGv1xHikU7HKdfafKkLNLindmPU/ch3U31NOCGGA/dmPcmb1VlofO0vnKAcsm0o/Q=="],
 

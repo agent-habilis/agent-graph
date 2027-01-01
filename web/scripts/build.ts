@@ -68,7 +68,7 @@ export async function buildSite(out: string): Promise<string[]> {
   const files: Record<string, string | Blob> = {
     'index.html': await document({ title: TITLE, description: DESCRIPTION, html: home, href: '/', script: 'home.js' }),
     '404.html': await document({ title: 'Page not found — agent-graph', description: DESCRIPTION, html: missing }),
-    'visage.css': (await Promise.all(['system.css', 'site-footer.css', 'site-features.css'].map(vendored))).join('\n'),
+    'visage.css': (await Promise.all(['system.css', 'site-article.css', 'site-footer.css', 'site-features.css'].map(vendored))).join('\n'),
     'site-large-text.css': await vendored('site-large-text.css'),
     'site.css': brandCss() + (await withIcons(await text('site.css'))),
     'docs.css': await withIcons(await text('docs.css')),
