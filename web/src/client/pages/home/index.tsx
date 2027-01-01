@@ -4,6 +4,7 @@
  * only its copy buttons and the toast hydrate.
  */
 import { component } from 'visage-dom'
+import { SiteFeatures } from 'visage/site-features'
 import { SiteFooter } from 'visage/site-footer'
 
 import { CopyButton } from '../../components/copy-button/index.tsx'
@@ -20,7 +21,7 @@ const STEPS = [
   { label: 'Add the starter teams to your project', command: 'agent-graph graph init' },
 ]
 
-/** 8 cards: rows of 4, or of 2 on a smaller screen. */
+/** 8 cards at most. */
 export const FEATURES: readonly { icon: string; title: string; text: string }[] = [
   {
     icon: 'file-text',
@@ -49,8 +50,6 @@ export const FEATURES: readonly { icon: string; title: string; text: string }[] 
 ]
 
 const hidden = { 'aria-hidden': 'true' }
-/** Safari reads a list with no markers as plain text, unless it has its role. */
-const LIST = { role: 'list' }
 
 /** The brand, what it is for, and the ways to the docs and the source. */
 const hero = () => (
@@ -117,22 +116,7 @@ export const HomePage = component(function* HomePage() {
           </div>
         </section>
 
-        <section class="card card--flush features span-12" id="features" attrs={{ 'aria-labelledby': 'h-features' }}>
-          <h2 class="h2 box-head" id="h-features">
-            Features
-          </h2>
-          <ul class="bento" attrs={LIST}>
-            {FEATURES.map((feature) => (
-              <li class="card feature span-3 sm-half">
-                <span class="i-badge" attrs={hidden}>
-                  <span class={`i i-${feature.icon}`}></span>
-                </span>
-                <h3 class="h3">{feature.title}</h3>
-                <div class="feature-text">{feature.text}</div>
-              </li>
-            ))}
-          </ul>
-        </section>
+        <SiteFeatures features={FEATURES} class="span-12" />
       </main>
 
       <SiteFooter site="agent-graph" />
