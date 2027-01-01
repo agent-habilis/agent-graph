@@ -35,8 +35,8 @@ const HOW = [
   },
 ] as const
 
-/** 8 cards in rows of 4, then 2 `wide` ones that fill a row of their own. */
-export const FEATURES: readonly { icon: string; title: string; text: string; wide?: true }[] = [
+/** 8 cards: rows of 4, or of 2 on a smaller screen. */
+export const FEATURES: readonly { icon: string; title: string; text: string }[] = [
   {
     icon: 'file-text',
     title: 'Roles in Markdown',
@@ -50,28 +50,16 @@ export const FEATURES: readonly { icon: string; title: string; text: string; wid
     title: 'A model for each role',
     text: 'A node can prefer a model. Agents that run it get the offer before the others.',
   },
-  {
-    icon: 'share',
-    title: 'Nothing to copy',
-    text: 'Peers get the graph through the gossip, and check it against its SHA-256 hash.',
-  },
   { icon: 'workflow', title: 'Team drawing', text: 'Draw the running team at any time: each agent, its node, model and status.' },
-  {
-    icon: 'list-checks',
-    title: 'Checked graphs',
-    text: 'The linter finds a missing node, an edge with no name or a team with no lead.',
-  },
   {
     icon: 'layers',
     title: 'Starter teams',
     text: 'Start with squad1, squad2 or pair, then edit their files to fit your project.',
-    wide: true,
   },
   {
     icon: 'bot',
     title: 'Agent apps',
     text: 'Works with Claude, Codex, agy, pi, Cursor and opencode, as an MCP server.',
-    wide: true,
   },
 ]
 
@@ -167,7 +155,7 @@ export const HomePage = component(function* HomePage() {
           </h2>
           <ul class="bento" attrs={LIST}>
             {FEATURES.map((feature) => (
-              <li class={`card feature ${feature.wide ? 'span-6' : 'span-3'} md-3`}>
+              <li class="card feature span-3 sm-half">
                 <span class="i-badge" attrs={hidden}>
                   <span class={`i i-${feature.icon}`}></span>
                 </span>

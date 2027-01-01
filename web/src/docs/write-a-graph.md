@@ -158,7 +158,8 @@ agent-graph graph lint article
 ```
 
 It prints one line for each error, with the file and the line, and nothing if
-the graph is right. Without a name, it checks every graph.
+the graph is right. It finds, for example, a missing node, an edge with no name
+or a team with no lead. Without a name, it checks every graph.
 
 To read what an agent gets as the reviewer, the graph and then the node:
 

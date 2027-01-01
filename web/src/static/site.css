@@ -141,9 +141,7 @@ textarea,
 .i-crown { --i: url("/icons/crown.svg"); }
 .i-users { --i: url("/icons/users.svg"); }
 .i-cpu { --i: url("/icons/cpu.svg"); }
-.i-share { --i: url("/icons/share-2.svg"); }
 .i-workflow { --i: url("/icons/workflow.svg"); }
-.i-list-checks { --i: url("/icons/list-checks.svg"); }
 .i-layers { --i: url("/icons/layers.svg"); }
 .i-bot { --i: url("/icons/bot.svg"); }
 .i-git-branch { --i: url("/icons/git-branch.svg"); }
@@ -402,6 +400,8 @@ textarea,
 @media (max-width: 639px) {
   .feature {
     min-height: 0;
+    /* 2 in a row on a phone: the room goes to the words. */
+    padding: var(--space-4);
   }
   /* The buttons of a row share its width, an easy tap each: the hero's
      Docs and GitHub in halves. */
