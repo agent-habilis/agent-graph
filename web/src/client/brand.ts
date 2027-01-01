@@ -4,10 +4,10 @@
  * favicon, which no stylesheet reaches.
  */
 export const BRAND = {
-  /** Buttons, symbols and links, on a dark card. */
-  accent: '#ff9838',
-  /** Words on the accent and on the hero. */
-  onAccent: '#17171a',
+  /** Only for the hero and the mascot: the rest of the interface is neutral (site.css). */
+  brand: '#ff9838',
+  /** Words on the hero. */
+  onBrand: '#17171a',
   /** The ground of the hero and of the icon, from its top to its bottom. */
   groundTop: '#ff9430',
   groundBottom: '#ee7203',
@@ -21,8 +21,8 @@ export const LIGHT = { lead: '#fff', team: '#ffb970', eyes: '#1c1c1e' }
 export const DARK = { lead: '#ff9838', team: '#8a4508', eyes: '#1c1c1e' }
 
 export const brandCss = () => `:root {
-  --accent: ${BRAND.accent};
-  --on-accent: ${BRAND.onAccent};
+  --brand: ${BRAND.brand};
+  --on-brand: ${BRAND.onBrand};
   --ground: linear-gradient(${BRAND.groundTop}, ${BRAND.groundBottom});
   --shade: ${BRAND.shade};
 }
