@@ -27,6 +27,14 @@
         }
       }
     </style>
+    <!-- Transitions are on from here (site.css). The read first puts our colours in place.
+         Before the style sheets: a script after them waits for them. -->
+    <script>
+      addEventListener('load', () => {
+        document.body.getBoundingClientRect()
+        document.documentElement.dataset.loaded = ''
+      })
+    </script>
     <link rel="stylesheet" href="/visage.css" />
     <link rel="stylesheet" href="/site.css" />
     {{HEAD}}
