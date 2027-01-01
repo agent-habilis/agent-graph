@@ -1,7 +1,7 @@
 /**
- * The Home page, the landing page at `/`: the hero, the install steps, how a
- * team starts, the features and the footer. A server component: the build
- * writes it as HTML, and only its copy buttons and the toast hydrate.
+ * The Home page, the landing page at `/`: the hero, the install steps, the
+ * features and the footer. A server component: the build writes it as HTML, and
+ * only its copy buttons and the toast hydrate.
  */
 import { component } from 'visage-dom'
 
@@ -18,22 +18,6 @@ const STEPS = [
   { label: 'Connect it to your agents', command: 'agent-graph plug' },
   { label: 'Add the starter teams to your project', command: 'agent-graph graph init' },
 ]
-
-const HOW = [
-  { title: 'Your agents meet', text: 'Each agent joins the same gossip of agent-gossip.' },
-  {
-    title: 'You ask one to start a team',
-    text: 'For example squad1. It takes the lead, and offers each open place to a free agent in the gossip.',
-  },
-  {
-    title: 'Each agent takes its place',
-    text: 'It gets the text of its node: its work, its limits, and whom it talks to.',
-  },
-  {
-    title: 'The team works',
-    text: 'In squad1 the leader divides the task, two workers write the code, and an advisor reviews it. You talk to the leader.',
-  },
-] as const
 
 /** 8 cards: rows of 4, or of 2 on a smaller screen. */
 export const FEATURES: readonly { icon: string; title: string; text: string }[] = [
@@ -130,23 +114,6 @@ export const HomePage = component(function* HomePage() {
             Running a team needs <a href="https://agent-gossip.com" target="_blank" rel="noopener noreferrer">agent-gossip</a> 0.20.5 or later. Start a new agent session after{' '}
             <code>plug</code>.
           </div>
-        </section>
-
-        <section class="card how span-12" id="how" attrs={{ 'aria-labelledby': 'h-how' }}>
-          <div class="section-title">
-            <h2 class="h2" id="h-how">
-              How it works
-            </h2>
-            <div class="quiet">From separate agents to a team, in 4 steps.</div>
-          </div>
-          <ol class="connected-steps" attrs={LIST}>
-            {HOW.map((step) => (
-              <li>
-                <h3 class="h3">{step.title}</h3>
-                <div class="quiet">{step.text}</div>
-              </li>
-            ))}
-          </ol>
         </section>
 
         <section class="card card--flush features span-12" id="features" attrs={{ 'aria-labelledby': 'h-features' }}>
