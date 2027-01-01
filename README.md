@@ -12,19 +12,12 @@ A standalone node lives outside of any graph. It is self-contained and points at
 
 ## Install
 
-With Homebrew:
-
 ```sh
 brew install agent-habilis/tap/agent-graph
 agent-graph plug
 ```
 
-Or from source:
-
-```sh
-cargo install --git https://github.com/agent-habilis/agent-graph
-agent-graph plug
-```
+[All ways to install](https://agent-graph.dev/docs/getting-started#install), with a prebuilt binary or from source.
 
 Running a graph needs [agent-gossip](https://github.com/agent-habilis/agent-gossip) 0.20.5 or later.
 `plug` registers the MCP server with each agent on this machine. Start a new agent session after it. See [MCP server](#mcp-server).

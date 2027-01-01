@@ -5,27 +5,86 @@ description: Install agent-graph, connect it to your agents, and start the team 
 
 # Getting started
 
-From the install to a running team. `squad1` has 4 places, so you need 4 agent
-sessions in the same project, on the same computer.
+From the install to a running team.
 
-<!-- steps -->
+## Install
 
-### Install the binary
+### With Homebrew
 
-With Homebrew:
+On macOS and Linux:
 
 ```sh
 brew install agent-habilis/tap/agent-graph
 ```
 
-Or from source, with Rust:
+On Linux, this and the prebuilt binary need glibc 2.39 or newer, as in Ubuntu
+24.04 and Debian 13.
+
+### With a prebuilt binary
+
+Each [release](https://github.com/agent-habilis/agent-graph/releases/latest) has an
+archive for 4 kinds of machine:
+
+| Machine | Target |
+|---|---|
+| macOS, Apple silicon | `aarch64-apple-darwin` |
+| macOS, Intel | `x86_64-apple-darwin` |
+| Linux, arm64 | `aarch64-unknown-linux-gnu` |
+| Linux, x86_64 | `x86_64-unknown-linux-gnu` |
+
+Set the `target` of your machine:
+
+```sh
+target=aarch64-apple-darwin
+```
+
+Then download the newest release, check it, and put the program in
+`~/.local/bin`:
+
+```sh
+url=https://github.com/agent-habilis/agent-graph/releases
+tag=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' "$url/latest")")
+file=agent-graph-$tag-$target
+curl -fLO "$url/download/$tag/$file.tar.gz"
+curl -fLO "$url/download/$tag/$file.sha256"
+mkdir -p ~/.local/bin
+shasum -a 256 -c "$file.sha256" && tar xzf "$file.tar.gz" -C ~/.local/bin
+```
+
+If your Linux has no `shasum`, write `sha256sum` in place of `shasum -a 256`.
+`~/.local/bin` must be in your `PATH`.
+
+### With Cargo
+
+Cargo builds it from the source and puts it in `~/.cargo/bin`. You need
+[Rust](https://rustup.rs).
 
 ```sh
 cargo install --git https://github.com/agent-habilis/agent-graph agent-graph
 ```
 
+### From a clone
+
+To change the code, or to run what is not released yet. You need
+[Rust](https://rustup.rs).
+
+```sh
+git clone https://github.com/agent-habilis/agent-graph
+cd agent-graph
+cargo task install
+```
+
+### agent-gossip
+
 To run a team you also need agent-gossip 0.20.5 or later. Its
 [docs](https://agent-gossip.com/docs/getting-started/) have the install.
+
+## Start a team
+
+`squad1` has 4 places, so you need 4 agent sessions in the same project, on the
+same computer.
+
+<!-- steps -->
 
 ### Connect it to your agents
 
