@@ -16,7 +16,8 @@ const LEAD = 303.6
 const CELL = 287.5
 /** From the middle of the lead to the middle of a cell beside it. */
 const STEP = 554.3
-const EYE = { width: 82.8, height: 153.4, gap: 207 }
+/** The eyes are circles, `apart` from centre to centre. */
+const EYE = { radius: 59.8, apart: 207 }
 
 /** The point at `distance` from the centre, `turn` sixths of a circle from the top. */
 const around = ([x, y]: Point, distance: number, turn: number): Point => [
@@ -43,14 +44,7 @@ const shape = (tones: Tones) => [
   svg.path({ d: TEAM, fill: tones.team }),
   svg.path({ class: 'mascot-lead', d: hexagon(MIDDLE, LEAD), fill: tones.lead }),
   ...[-1, 1].map((side) =>
-    svg.rect({
-      x: CENTRE + (side * EYE.gap) / 2 - EYE.width / 2,
-      y: CENTRE - EYE.height / 2,
-      width: EYE.width,
-      height: EYE.height,
-      rx: EYE.width / 2,
-      fill: tones.eyes,
-    }),
+    svg.circle({ cx: CENTRE + (side * EYE.apart) / 2, cy: CENTRE, r: EYE.radius, fill: tones.eyes }),
   ),
 ]
 

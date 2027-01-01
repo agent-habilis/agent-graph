@@ -205,7 +205,7 @@ textarea,
   filter: drop-shadow(0 14px 22px var(--shade));
 }
 /* One blink of 0.3 s in 16 s, as on agent-gossip.com. */
-.mascot rect {
+.mascot circle {
   transform-box: fill-box;
   transform-origin: center;
   animation: blink 16s 2s infinite;
@@ -224,7 +224,7 @@ textarea,
   html {
     scroll-behavior: auto;
   }
-  .mascot rect {
+  .mascot circle {
     animation: none;
   }
 }
