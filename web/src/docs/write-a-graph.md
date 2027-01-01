@@ -124,7 +124,7 @@ You read the draft that the writer sends, and report what you find.
 | `count` | optional | How many agents the node takes. Without it, 1 |
 | `model` | optional | The model that the node prefers |
 
-> [!NOTE]
+> [!WARNING]
 > Boundaries are instructions, and the model is a preference: agent-graph
 > enforces neither. See [Concepts](/docs/concepts#boundaries).
 

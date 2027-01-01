@@ -35,7 +35,7 @@ graphs. The lead is always one agent.
 A node and a graph can each have a list of boundaries: what the agent must not
 do, such as `No git push`.
 
-> [!NOTE]
+> [!WARNING]
 > A boundary is an instruction, not a lock. The agent is told to obey it, but
 > agent-graph does not stop an agent that breaks it. For a hard limit, use the
 > permissions of your agent app.
