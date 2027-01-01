@@ -1,4 +1,8 @@
-# agent-graph
+<p align="center">
+  <img src="assets/app-icon/readme.png" width="240" height="240" alt="The agent-graph icon: a hive, and its middle cell has eyes">
+</p>
+
+# [`agent-graph`](https://agent-graph.dev)
 
 A node is one position that an agent can take. Its text goes into the context of the agent and changes how the agent behaves.
 A graph is a team of agents: its own nodes, and the edges, the named relationships between them.
@@ -222,6 +226,22 @@ All development commands go through `cargo task <name>`.
 | `install` | `cargo install --path crates/agent-graph --force --locked` |
 | `release` | Builds the release binary |
 | `clean` | `cargo clean` plus the llvm-cov target dir |
+
+### Website
+
+`web/` is the site at agent-graph.dev: a landing page and the docs, built to static HTML.
+It needs [Bun](https://bun.sh), and read access to the private repository `agent-habilis/visage`.
+
+```sh
+cd web
+bun install
+bun run build       # writes web/dist/
+bun run start       # serves it on port 3000, or on PORT
+bun test
+bun run typecheck
+```
+
+The docs are the Markdown files in `web/src/docs/`. The colours are in `web/src/client/brand.ts`, and the mascot is in `web/src/client/components/mascot/`.
 
 ### Releasing
 
