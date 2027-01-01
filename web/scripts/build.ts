@@ -4,7 +4,7 @@
  * - `index.html`, `404.html`, `docs/index.html`, `docs/<name>/index.html`
  * - `home.js`, `docs.js` and their chunks: they hydrate only the copy buttons,
  *   the menu and the toast
- * - `visage.css` (the design system), `site.css`, `docs.css`
+ * - `visage.css` (the design system), `site.css`, `docs.css`, `site-large-text.css`
  * - `favicon.svg`, and the images that scripts/images.ts draws
  */
 import { mkdir, rm } from 'node:fs/promises'
@@ -69,6 +69,7 @@ export async function buildSite(out: string): Promise<string[]> {
     'index.html': await document({ title: TITLE, description: DESCRIPTION, html: home, href: '/', script: 'home.js' }),
     '404.html': await document({ title: 'Page not found — agent-graph', description: DESCRIPTION, html: missing }),
     'visage.css': (await Promise.all(['system.css', 'site-footer.css', 'site-features.css'].map(vendored))).join('\n'),
+    'site-large-text.css': await vendored('site-large-text.css'),
     'site.css': brandCss() + (await withIcons(await text('site.css'))),
     'docs.css': await withIcons(await text('docs.css')),
     'favicon.svg': favicon,

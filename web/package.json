@@ -13,7 +13,7 @@
     "test": "bun test"
   },
   "dependencies": {
-    "visage": "git+ssh://git@github.com/agent-habilis/visage.git#f8d12cae57d32bd20373608b533be2b0433b098d"
+    "visage": "git+ssh://git@github.com/agent-habilis/visage.git#fa161f83c1e6108dc3f4b837770043fe542086a4"
   },
   "devDependencies": {
     "@happy-dom/global-registrator": "^20.11.1",

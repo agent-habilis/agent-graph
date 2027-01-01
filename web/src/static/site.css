@@ -268,12 +268,6 @@ textarea,
     padding-inline: 6px;
   }
 }
-/* No room for the name: the mark alone. Its words stay for a screen reader. */
-@container (max-width: 15rem) {
-  .sitebar-name {
-    font-size: 0;
-  }
-}
 /* A change of page cross-fades, as on agent-tunnel.net. The rule that turns it on
    is in the head of each page. */
 ::view-transition-old(root),
