@@ -8,6 +8,7 @@ import { SiteFooter } from 'visage/site-footer'
 
 import { CopyButton } from '../../components/copy-button/index.tsx'
 import { mascotLarge } from '../../components/mascot/index.ts'
+import { PageFade } from '../../components/page-fade/index.tsx'
 import { SiteBar } from '../../components/site-bar/index.tsx'
 import { ToastView } from '../../components/toast/index.tsx'
 
@@ -136,6 +137,7 @@ export const HomePage = component(function* HomePage() {
 
       <SiteFooter site="agent-graph" />
       <ToastView />
+      <PageFade />
     </>
   )
 })
