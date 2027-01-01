@@ -267,6 +267,12 @@ textarea,
     font-size: 0;
   }
 }
+/* A change of page cross-fades, as on agent-tunnel.net. The rule that turns it on
+   is in the head of each page. */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 0.25s;
+}
 /* A short window, a phone in landscape: the bar scrolls away rather than keep a fifth of it. */
 @media (max-height: 480px) {
   .sitebar {

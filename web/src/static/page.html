@@ -18,6 +18,15 @@
     <meta name="twitter:card" content="summary_large_image" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- A change of page cross-fades (the time is in site.css). Here, not in a style sheet:
+         Chrome can show the page before it has read the rule there, and then it does not fade. -->
+    <style>
+      @media (prefers-reduced-motion: no-preference) {
+        @view-transition {
+          navigation: auto;
+        }
+      }
+    </style>
     <link rel="stylesheet" href="/visage.css" />
     <link rel="stylesheet" href="/site.css" />
     {{HEAD}}
