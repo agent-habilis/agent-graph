@@ -60,12 +60,15 @@ async function document({ title, description, html, href, script, styles = [] }:
   return (await text('page.html')).replace(/\{\{([A-Z]+)\}\}/g, (_, name: string) => places[name]!)
 }
 
+/** A style sheet of visage, as vendored. */
+const vendored = (name: string) => Bun.file(path.join(WEB, 'vendor', 'visage', name)).text()
+
 export async function buildSite(out: string): Promise<string[]> {
   const { home, missing, docs, scripts, favicon } = await renderPages()
   const files: Record<string, string | Blob> = {
     'index.html': await document({ title: TITLE, description: DESCRIPTION, html: home, href: '/', script: 'home.js' }),
     '404.html': await document({ title: 'Page not found — agent-graph', description: DESCRIPTION, html: missing }),
-    'visage.css': await Bun.file(path.join(WEB, 'vendor', 'visage', 'system.css')).text(),
+    'visage.css': (await Promise.all(['system.css', 'site-footer.css'].map(vendored))).join('\n'),
     'site.css': brandCss() + (await withIcons(await text('site.css'))),
     'docs.css': await withIcons(await text('docs.css')),
     'favicon.svg': favicon,

@@ -4,10 +4,10 @@
  * HTML, and only the menu, the copy buttons and the toast hydrate.
  */
 import { component } from 'visage-dom'
+import { SiteFooter } from 'visage/site-footer'
 
 import { CopyButton } from '../../components/copy-button/index.tsx'
 import { SiteBar } from '../../components/site-bar/index.tsx'
-import { SiteFooter } from '../../components/site-footer/index.tsx'
 import { SiteMenu } from '../../components/site-menu/index.tsx'
 import { ToastView } from '../../components/toast/index.tsx'
 
@@ -111,7 +111,7 @@ export const DocsPage = component<{ pages: readonly DocPage[]; at: number }>(fun
             </nav>
           )}
         </div>
-        <SiteFooter />
+        <SiteFooter site="agent-graph" />
         <ToastView />
       </>
     )

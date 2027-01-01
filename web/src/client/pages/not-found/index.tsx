@@ -1,8 +1,8 @@
 /** The page for an address that the site does not have: `404.html`, which a static host answers with. */
 import { component } from 'visage-dom'
+import { SiteFooter } from 'visage/site-footer'
 
 import { SiteBar } from '../../components/site-bar/index.tsx'
-import { SiteFooter } from '../../components/site-footer/index.tsx'
 
 export const NotFoundPage = component(function* NotFoundPage() {
   yield () => (
@@ -17,7 +17,7 @@ export const NotFoundPage = component(function* NotFoundPage() {
           </a>
         </section>
       </main>
-      <SiteFooter />
+      <SiteFooter site="agent-graph" />
     </>
   )
 })
