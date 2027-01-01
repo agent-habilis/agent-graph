@@ -1,6 +1,6 @@
 /* The styles of every page, on the visage design system (vendor/visage/system.css).
    The look of agent-gossip.com and agent-tunnel.net: their hero, site bar, boxes,
-   glass and footer, in green. The colours are in client/brand.ts, and the build
+   glass and footer, in red. The colours are in client/brand.ts, and the build
    writes them over this file. docs.css adds what the docs need. */
 
 :root {
@@ -153,7 +153,7 @@ textarea,
 .i-arrow-left { --i: url("/icons/arrow-left.svg"); }
 .i-arrow-right { --i: url("/icons/arrow-right.svg"); }
 
-/* ---- the landing page: the boxes of agent-gossip.com, in green ---- */
+/* ---- the landing page: the boxes of agent-gossip.com, in red ---- */
 .landing {
   --pad: 32px;
 }
@@ -182,6 +182,18 @@ textarea,
   /* The line box ends above the tails of g and p: room for them over the lead. */
   padding-bottom: 0.13em;
   font-weight: 700;
+}
+/* Black words: a dark fill on the red, as visage has it, is too near to them. */
+.hero .btn:not(.btn--dark) {
+  background-color: rgb(255 255 255 / 0.22);
+}
+@media (hover: hover) {
+  .hero .btn:not(.btn--dark):hover {
+    background-color: rgb(255 255 255 / 0.32);
+  }
+}
+.hero .btn:not(.btn--dark):active {
+  background-color: rgb(255 255 255 / 0.4);
 }
 .hero .lead {
   /* Clear of the mascot beside it. */
@@ -347,7 +359,8 @@ textarea,
 }
 .feature .i-badge {
   margin-bottom: var(--space-2);
-  background: color-mix(in srgb, var(--accent) 16%, transparent);
+  /* Gray under the symbol: red on a red tint reads as an error. */
+  background: var(--fill2);
   color: var(--accent);
 }
 
