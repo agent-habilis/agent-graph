@@ -127,7 +127,7 @@ body {
   --line-body: var(--line-lead);
 }
 /* The sentence under the title of a section. */
-:is(.section-title, .install-head, .not-found) > .quiet {
+:is(.section-title, .install-head) > .quiet {
   font-size: var(--type-body);
   line-height: var(--type-body-loose);
 }
@@ -289,6 +289,7 @@ textarea,
 
 /* Icons: Lucide (src/static/icons/) in place of the SF Symbols of visage,
    which a public site cannot ship. The same mask classes: they take the text colour. */
+.i-circle-question { --i: url("/icons/circle-question-mark.svg"); }
 .i-file-text { --i: url("/icons/file-text.svg"); }
 .i-waypoints { --i: url("/icons/waypoints.svg"); }
 .i-crown { --i: url("/icons/crown.svg"); }
@@ -640,10 +641,14 @@ textarea,
 }
 
 /* ---- 404.html ---- */
-.not-found {
+/* A message alone on its page, with no box: in the middle of the free height. */
+.site > .alone {
   display: grid;
+  gap: 32px;
+  align-content: center;
   justify-items: center;
-  gap: var(--space-5);
-  padding-block: var(--space-8);
-  text-align: center;
+  padding-block: var(--space-7);
+}
+.alone > .empty {
+  padding: 0;
 }
