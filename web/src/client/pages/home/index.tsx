@@ -69,7 +69,7 @@ const LIST = { role: 'list' }
 
 /** The brand, what it is for, and the ways to the docs and the source. */
 const hero = () => (
-  <section class="card card--solid span-12 hero" id="overview" dataset={{ hue: 'red' }} attrs={{ 'aria-labelledby': 'h-hero' }}>
+  <section class="card card--solid span-12 hero" id="overview" dataset={{ hue: 'orange' }} attrs={{ 'aria-labelledby': 'h-hero' }}>
     <div class="hero-text">
       <h1 class="poster" id="h-hero">
         agent-

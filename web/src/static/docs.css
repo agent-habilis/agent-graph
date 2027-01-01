@@ -1,5 +1,5 @@
 /* The docs, on visage and site.css: the look of agent-gossip.com's docs, in
-   red. A short line, and the accent only for what can be pressed or says
+   orange. A short line, and the accent only for what can be pressed or says
    where you are. */
 
 .docs {
@@ -60,8 +60,8 @@
   font-weight: var(--weight-body);
 }
 .sidebar .pill[aria-current='page'] {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-  color: var(--text-strong);
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  color: var(--accent);
   font-weight: 600;
 }
 .toc {
@@ -204,7 +204,7 @@
   border-top: 0.5px solid var(--separator);
 }
 
-/* ---- a note: its symbol, then its words. Gray, as a red box reads as an error ---- */
+/* ---- a note: its symbol, then its words. Gray, as an orange box reads as a warning ---- */
 .callout {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -298,8 +298,7 @@
   padding-left: calc(var(--space-3) + 1.1rem);
 }
 .site-menu-panel .pill[aria-current] {
-  background: color-mix(in srgb, var(--accent) 30%, transparent);
-  color: var(--text-strong);
+  color: var(--accent);
 }
 .site-menu-panel .pill:focus-visible {
   outline-offset: -3px;

@@ -5,20 +5,20 @@
  */
 export const BRAND = {
   /** Buttons, symbols and links, on a dark card. */
-  accent: '#ff504e',
+  accent: '#ff9838',
   /** Words on the accent and on the hero. */
   onAccent: '#17171a',
   /** The ground of the hero and of the icon, from its top to its bottom. */
-  groundTop: '#ff4d42',
-  groundBottom: '#e8262e',
+  groundTop: '#ff9430',
+  groundBottom: '#ee7203',
   /** What the mascot casts on the hero. */
-  shade: 'rgb(90 0 8 / 0.3)',
+  shade: 'rgb(110 45 0 / 0.3)',
 } as const
 
-/** The mascot on the red ground. */
-export const LIGHT = { lead: '#fff', team: '#ff9488', eyes: '#1c1c1e' }
+/** The mascot on the orange ground. */
+export const LIGHT = { lead: '#fff', team: '#ffb970', eyes: '#1c1c1e' }
 /** The mascot on a dark ground. */
-export const DARK = { lead: '#ff504e', team: '#8c2226', eyes: '#1c1c1e' }
+export const DARK = { lead: '#ff9838', team: '#8a4508', eyes: '#1c1c1e' }
 
 export const brandCss = () => `:root {
   --accent: ${BRAND.accent};
