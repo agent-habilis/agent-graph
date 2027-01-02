@@ -72,12 +72,15 @@ async function draw(...args: string[]) {
   if (!written) throw new Error(`Chrome drew no picture:\n${said}`)
 }
 
-/** Stop the process group `pid`, which may have ended by itself. */
+/**
+ * Stop the process group `pid`, which may have ended by itself: then the error is
+ * ESRCH, or on macOS EPERM, for as long as nobody has read its exit code.
+ */
 function stopGroup(pid: number) {
   try {
     process.kill(-pid, 'SIGKILL')
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+    if (!['ESRCH', 'EPERM'].includes((error as NodeJS.ErrnoException).code ?? '')) throw error
   }
 }
 
