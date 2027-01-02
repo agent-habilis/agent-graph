@@ -21,7 +21,7 @@ const page = (width: number, height: number, css: string, body: string) => `<!do
 <meta charset="utf-8" />
 <style>
 ${brandCss()}
-body { position: relative; margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: var(--ground); color: var(--on-accent);
+body { position: relative; margin: 0; width: ${width}px; height: ${height}px; overflow: hidden; background: var(--ground); color: var(--on-brand);
        font-family: ui-rounded, -apple-system, system-ui, sans-serif; }
 .mascot { position: absolute; inset: 0 0 0 auto; height: 100%; }
 ${css}
