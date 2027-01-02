@@ -49,24 +49,49 @@ p { position: absolute; left: 84px; top: 450px; margin: 0; font-size: 36px; font
   },
 ]
 
+/**
+ * Chrome says when the picture is written, and that is the end of its work: it is
+ * stopped there. Its own exit can hang, and after 10 s Chrome ends itself with an
+ * error, though the picture is good. Its helpers outlive it for some seconds, so
+ * it gets a process group of its own, and the whole group is stopped.
+ */
+async function draw(...args: string[]) {
+  const chrome = Bun.spawn([CHROME, '--headless=new', '--hide-scrollbars', ...args], { stdout: 'ignore', stderr: 'pipe', detached: true })
+  const decoder = new TextDecoder()
+  let said = ''
+  let written = false
+  // To the end of the stream: nothing of Chrome runs then, and the profile can be deleted.
+  for await (const chunk of chrome.stderr) {
+    said += decoder.decode(chunk, { stream: true })
+    if (!written && / bytes written to file /.test(said)) {
+      written = true
+      stopGroup(chrome.pid)
+    }
+  }
+  await chrome.exited
+  if (!written) throw new Error(`Chrome drew no picture:\n${said}`)
+}
+
+/** Stop the process group `pid`, which may have ended by itself. */
+function stopGroup(pid: number) {
+  try {
+    process.kill(-pid, 'SIGKILL')
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') throw error
+  }
+}
+
 const folder = await mkdtemp(path.join(tmpdir(), 'agent-graph-images-'))
 try {
   for (const { name, width, height, html } of IMAGES) {
     const source = path.join(folder, 'page.html')
     await Bun.write(source, html)
-    const shot = Bun.spawn(
-      [
-        CHROME,
-        '--headless=new',
-        `--user-data-dir=${path.join(folder, 'profile')}`,
-        '--hide-scrollbars',
-        `--window-size=${width},${height}`,
-        `--screenshot=${path.join(OUT, name)}`,
-        `file://${source}`,
-      ],
-      { stdout: 'ignore', stderr: 'ignore' },
+    await draw(
+      `--user-data-dir=${path.join(folder, 'profile')}`,
+      `--window-size=${width},${height}`,
+      `--screenshot=${path.join(OUT, name)}`,
+      `file://${source}`,
     )
-    if ((await shot.exited) !== 0) throw new Error(`Chrome could not draw ${name}`)
     console.log(`  src/static/images/${name} (${width} x ${height})`)
   }
 } finally {
