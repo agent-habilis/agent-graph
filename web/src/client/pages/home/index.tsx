@@ -4,7 +4,7 @@
  * only its copy buttons and the toast hydrate.
  */
 import { component } from 'visage-dom'
-import { SiteFeatures } from 'visage/site-features'
+import { SiteFeatures, type SiteFeatureList } from 'visage/site-features'
 import { SiteFooter } from 'visage/site-footer'
 
 import { CopyButton } from '../../components/copy-button/index.tsx'
@@ -21,15 +21,14 @@ const STEPS = [
   { label: 'Add the starter teams to your project', command: 'agent-graph graph init' },
 ]
 
-/** 8 cards at most. */
-export const FEATURES: readonly { icon: string; title: string; text: string }[] = [
+/** 3, 6 or 9 cards: rows of 3. */
+export const FEATURES: SiteFeatureList = [
   {
     icon: 'file-text',
     title: 'Roles in Markdown',
     text: 'A node is a Markdown file. It tells an agent what to do and what not to do.',
   },
   { icon: 'waypoints', title: 'Named edges', text: 'Each edge has a name and a text: who sends what to whom, and what comes back.' },
-  { icon: 'crown', title: 'One lead', text: 'One agent leads the team. It talks to you, and it is the link to other teams.' },
   { icon: 'users', title: 'Any team size', text: 'Set how many agents a node takes, or allow any number and invite them later.' },
   {
     icon: 'cpu',
@@ -37,11 +36,6 @@ export const FEATURES: readonly { icon: string; title: string; text: string }[] 
     text: 'A node can prefer a model. Agents that run it get the offer before the others.',
   },
   { icon: 'workflow', title: 'Team drawing', text: 'Draw the running team at any time: each agent, its node, model and status.' },
-  {
-    icon: 'layers',
-    title: 'Starter teams',
-    text: 'Start with squad1, squad2 or pair, then edit their files to fit your project.',
-  },
   {
     icon: 'bot',
     title: 'Agent apps',
